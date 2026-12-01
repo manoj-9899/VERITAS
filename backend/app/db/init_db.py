@@ -49,6 +49,35 @@ def _sync_document_columns_if_needed(target_engine: Engine) -> None:
         )
 
 
+def _sync_provenance_columns_if_needed(target_engine: Engine) -> None:
+    """Upgrade pre-existing dev `provenance_events` tables to include ledger anchoring columns."""
+    inspector = inspect(target_engine)
+    if "provenance_events" not in inspector.get_table_names():
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("provenance_events")}
+    if "anchored_block_height" in existing_cols:
+        return
+
+    ddl_columns = [
+        ("anchored_block_height", "ALTER TABLE provenance_events ADD COLUMN anchored_block_height INTEGER"),
+        ("anchored_block_hash", "ALTER TABLE provenance_events ADD COLUMN anchored_block_hash VARCHAR(64)"),
+        ("anchored_at", "ALTER TABLE provenance_events ADD COLUMN anchored_at DATETIME"),
+        ("quorum_signatures_count", "ALTER TABLE provenance_events ADD COLUMN quorum_signatures_count INTEGER"),
+        ("ledger_error_message", "ALTER TABLE provenance_events ADD COLUMN ledger_error_message TEXT"),
+    ]
+    with target_engine.begin() as conn:
+        for col_name, sql in ddl_columns:
+            if col_name not in existing_cols:
+                conn.execute(text(sql))
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_provenance_events_anchored_block_height "
+                "ON provenance_events (anchored_block_height)"
+            )
+        )
+
+
 def init_db(
     db_engine: Engine | None = None,
     session_factory: sessionmaker[Session] | None = None,
@@ -62,6 +91,7 @@ def init_db(
     app_settings.encrypted_storage_dir.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=target_engine)
     _sync_document_columns_if_needed(target_engine)
+    _sync_provenance_columns_if_needed(target_engine)
 
     defaults = {
         "application": app_settings.app_name,

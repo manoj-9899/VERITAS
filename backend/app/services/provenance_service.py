@@ -59,6 +59,11 @@ def _record_to_response(
         signature_b64=row.signature_b64,
         verified_by_server=row.verified_by_server,
         ledger_status=row.ledger_status,  # type: ignore[arg-type]
+        anchored_block_height=row.anchored_block_height,
+        anchored_block_hash=row.anchored_block_hash,
+        anchored_at=row.anchored_at,
+        quorum_signatures_count=row.quorum_signatures_count,
+        ledger_error_message=row.ledger_error_message,
         received_at=row.received_at,
         idempotent_replay=idempotent_replay,
         event=event_payload,

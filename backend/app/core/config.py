@@ -43,6 +43,10 @@ class Settings:
     cors_origins: tuple[str, ...]
     encrypted_storage_dir: Path = REPO_ROOT / "storage" / "encrypted_documents"
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES
+    validators_dir: Path = REPO_ROOT / "storage" / "validators"
+    genesis_config_path: Path = REPO_ROOT / "storage" / "validators" / "genesis_config.json"
+    registry_authority_dir: Path = REPO_ROOT / "storage" / "registry_authority"
+    ledger_request_timeout_seconds: float = 5.0
 
 
 def load_settings() -> Settings:
@@ -59,6 +63,19 @@ def load_settings() -> Settings:
     max_upload_bytes = int(
         os.getenv("VERITAS_MAX_UPLOAD_BYTES", str(DEFAULT_MAX_UPLOAD_BYTES))
     )
+    validators_dir = _resolve_repo_path(
+        os.getenv("VERITAS_VALIDATORS_DIR", "storage/validators")
+    )
+    genesis_config_path = _resolve_repo_path(
+        os.getenv(
+            "VERITAS_GENESIS_CONFIG_PATH",
+            str((validators_dir / "genesis_config.json")),
+        )
+    )
+    registry_authority_dir = _resolve_repo_path(
+        os.getenv("VERITAS_REGISTRY_AUTHORITY_DIR", "storage/registry_authority")
+    )
+    ledger_timeout = float(os.getenv("VERITAS_LEDGER_TIMEOUT_SECONDS", "5.0"))
 
     cors_raw = os.getenv(
         "VERITAS_CORS_ORIGINS",
@@ -80,6 +97,10 @@ def load_settings() -> Settings:
         database_url=database_url,
         encrypted_storage_dir=encrypted_storage_dir,
         max_upload_bytes=max_upload_bytes,
+        validators_dir=validators_dir,
+        genesis_config_path=genesis_config_path,
+        registry_authority_dir=registry_authority_dir,
+        ledger_request_timeout_seconds=ledger_timeout,
         cors_origins=tuple(_parse_cors_origins(cors_raw)),
     )
 

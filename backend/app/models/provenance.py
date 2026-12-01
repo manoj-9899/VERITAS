@@ -27,7 +27,7 @@ class ProvenanceEventRecord(Base):
     __tablename__ = "provenance_events"
     __table_args__ = (
         CheckConstraint(
-            "ledger_status IN ('pending_ledger', 'anchored', 'rejected')",
+            "ledger_status IN ('pending_ledger', 'proposed', 'anchored', 'ledger_error', 'rejected')",
             name="ck_provenance_ledger_status",
         ),
     )
@@ -93,6 +93,18 @@ class ProvenanceEventRecord(Base):
         default="pending_ledger",
         index=True,
     )
+    anchored_block_height: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        index=True,
+    )
+    anchored_block_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    anchored_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    quorum_signatures_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ledger_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

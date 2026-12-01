@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from shared.provenance import PROVENANCE_SIGNATURE_DOMAIN
 
-LedgerStatus = Literal["pending_ledger", "anchored", "rejected"]
+LedgerStatus = Literal["pending_ledger", "proposed", "anchored", "ledger_error", "rejected"]
 
 
 class ProvenanceEventPayload(BaseModel):
@@ -74,6 +74,11 @@ class ProvenanceRecordResponse(BaseModel):
     signature_b64: str
     verified_by_server: bool
     ledger_status: LedgerStatus
+    anchored_block_height: int | None = None
+    anchored_block_hash: str | None = None
+    anchored_at: datetime | None = None
+    quorum_signatures_count: int | None = None
+    ledger_error_message: str | None = None
     received_at: datetime
     idempotent_replay: bool = False
     event: ProvenanceEventPayload

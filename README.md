@@ -17,9 +17,9 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 5, Prompt 1 (Implemented):** Standalone forensic PDF watermarking engine (`watermark_engine/`) using `128-bit` CSPRNG session payloads + optional 128-bit `HMAC-SHA256` + `CRC-32` (`v2` 40-byte format, `v1`-compatible), `Hamming(7,4)` interleaved ECC, and vectorized `8x8` mid-band 2D DCT embedding/extraction via `pymupdf`, `opencv-python-headless`, and `numpy`.
 - **Milestone 5, Prompt 2 (Implemented):** Integrated session watermarking and extraction verification into recipient desktop decryption (`desktop/`), with local PDF watermark verification UI (`Verify Watermark`) and canonical-ready metadata-only decryption history.
 - **Milestone 6, Prompt 1 (Implemented):** Canonical `DECRYPTION_PROVENANCE` event schema (`shared/provenance.py`), recipient `ML-DSA-65` local provenance signing & `0600` offline outbox (`desktop/app/provenance_outbox.py`), portable signed JSON export, and backend signature verification + `pending_ledger` storage (`POST /api/provenance`, `GET /api/provenance`).
+- **Milestone 6, Prompt 2 (Implemented):** Four-validator `3-of-4` ML-DSA-65 threshold-signed replicated append-only ledger (`ledger/`, `shared/ledger.py`) with independent per-node SQLite chains, durable per-height voting locks, signed registry snapshot verification, offline node catch-up, tamper detection, backend coordinator routes (`/api/ledger/*`), and `scripts/init_validators.sh` / `start_validators.sh` / `stop_validators.sh`.
 - **Upcoming Milestones:**
-  1. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
-  2. Forensic leak investigation console.
+  1. Forensic leak investigation console.
 
 ---
 
@@ -45,8 +45,8 @@ VERITAS/
 ├── desktop/            # Planned: PySide6 recipient decryption client
 ├── crypto_engine/      # Planned: AES-256-GCM, HKDF, ML-KEM-768, ML-DSA-65
 ├── watermark_engine/   # Planned: Invisible PDF watermark embedder & extractor
-├── ledger/             # Planned: 4-node validator service & 3-of-4 quorum
-├── shared/             # Shared canonical DECRYPTION_PROVENANCE schemas & signing helpers
+├── ledger/             # 4-node independent ML-DSA-65 validator processes & 3-of-4 coordinator
+├── shared/             # Shared canonical provenance, block, certificate & registry schemas
 ├── scripts/            # Local startup scripts (start_backend.sh, start_frontend.sh)
 ├── tests/              # Pytest + HTTPX tests
 ├── docs/               # Architecture, crypto design, threat model, roadmap
@@ -133,5 +133,6 @@ npm --prefix frontend run build
 - [Recipient Desktop & Secure Key Vault](docs/recipient_desktop.md)
 - [Forensic PDF Watermarking Engine](docs/forensic_watermarking.md)
 - [Decryption Provenance & ML-DSA-65 Signing](docs/decryption_provenance.md)
+- [Replicated 4-Validator Provenance Ledger](docs/replicated_ledger.md)
 - [Threat Model & Limitations](docs/threat_model.md)
 - [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

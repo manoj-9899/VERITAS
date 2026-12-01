@@ -80,6 +80,7 @@ reports/
 tmp/
 temp/
 *.tmp
+*.pid
 *.log
 
 # --- Sensitive test outputs & local scratch ---

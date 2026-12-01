@@ -9,7 +9,8 @@ import uuid
 from uuid import UUID
 
 from fastapi import UploadFile, status
-from sqlalchemy import select
+import pymupdf
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import Settings
@@ -26,6 +27,8 @@ from backend.app.schemas.investigation import (
     EvidenceCheckItem,
     ForensicAttributionReport,
     InvestigationEvidenceResponse,
+    InvestigationListResponse,
+    InvestigationSummaryItem,
     LedgerInclusionStatus,
     OverallAttributionStatus,
     ProvenanceSignatureStatus,
@@ -1156,3 +1159,158 @@ def get_investigation_evidence(db: Session, report_id: UUID) -> InvestigationEvi
         ledger_certificate_summary=report.ledger_certificate_summary,
         limitations=report.limitations,
     )
+
+
+def list_investigation_reports(
+    db: Session,
+    settings: Settings,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    status_filter: OverallAttributionStatus | None = None,
+) -> InvestigationListResponse:
+    """List persisted metadata-only forensic attribution reports without exposing unverified recipient attributions."""
+    base_stmt = select(InvestigationReport)
+    if status_filter is not None:
+        base_stmt = base_stmt.where(InvestigationReport.overall_attribution_status == status_filter)
+
+    total = int(db.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0)
+    verified_count = int(
+        db.scalar(
+            select(func.count())
+            .select_from(InvestigationReport)
+            .where(InvestigationReport.overall_attribution_status == "ATTRIBUTION_VERIFIED")
+        )
+        or 0
+    )
+    all_total = int(db.scalar(select(func.count()).select_from(InvestigationReport)) or 0)
+    unverified_count = max(0, all_total - verified_count)
+
+    rows = db.scalars(
+        base_stmt.order_by(
+            InvestigationReport.created_at.desc(), InvestigationReport.report_id.desc()
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    items = [
+        InvestigationSummaryItem(
+            report_id=row.report_id,
+            report_version=row.report_version,
+            created_at=row.created_at,
+            uploaded_file_sha256=row.uploaded_file_sha256,
+            uploaded_file_size_bytes=row.uploaded_file_size_bytes,
+            overall_attribution_status=row.overall_attribution_status,  # type: ignore[arg-type]
+            extraction_status=row.extraction_status,
+            watermark_id=row.watermark_id,
+            event_id=row.event_id,
+            document_id=row.document_id,
+            recipient_id=(
+                row.recipient_id
+                if row.overall_attribution_status == "ATTRIBUTION_VERIFIED"
+                else None
+            ),
+            block_height=row.block_height,
+            report_hash=row.report_hash,
+        )
+        for row in rows
+    ]
+    return InvestigationListResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        verified_count=verified_count,
+        unverified_count=unverified_count,
+        max_upload_bytes=min(settings.max_upload_bytes, DEFAULT_MAX_PDF_BYTES),
+    )
+
+
+def render_investigation_report_pdf_bytes(
+    db: Session,
+    report_id: UUID,
+) -> tuple[bytes, str]:
+    """Render a metadata-only human-readable PDF report in memory after verifying canonical report_hash."""
+    report = get_investigation_report(db, report_id)
+    doc = pymupdf.open()
+    try:
+        lines: list[str] = [
+            "VERITAS FORENSIC ATTRIBUTION REPORT",
+            f"Report ID: {report.report_id}   |   Schema: {report.report_version}",
+            f"Generated At (Backend UTC Clock - Not Externally Trusted): {report.created_at}",
+            f"Overall Attribution Status: {report.overall_attribution_status}",
+            f"Summary: {report.summary}",
+            "",
+            "--- UPLOADED PDF METADATA (CONTENT NOT RETAINED) ---",
+            f"Uploaded File SHA-256: {report.uploaded_file_sha256}",
+            f"Uploaded File Size: {report.uploaded_file_size_bytes} bytes",
+            "",
+            "--- WATERMARK EXTRACTION ---",
+            f"Extraction Status: {report.extraction_status}   |   Version: {report.watermark_version}",
+            f"Extracted Watermark ID (Unkeyed Session Identifier): {report.watermark_id or 'None'}",
+            f"Confidence: {report.extraction_confidence}   |   Bit Agreement: {report.bit_agreement_ratio}",
+            "",
+            "--- PROVENANCE & SIGNATURE VERIFICATION ---",
+            f"Signature Status: {report.provenance_signature_status}",
+            f"Event ID: {report.event_id or 'N/A'}",
+            f"Document ID: {report.document_id or 'N/A'}   |   Session ID: {report.session_id or 'N/A'}",
+            f"Recipient ID (Verified Only): {report.recipient_id if report.overall_attribution_status == 'ATTRIBUTION_VERIFIED' else 'Not Verified / Withheld'}",
+            f"Signer Key Fingerprint (ML-DSA-65): {report.recipient_key_fingerprint or 'N/A'}",
+            f"Original SHA-256: {report.original_sha256 or 'N/A'}",
+            f"Watermarked SHA-256: {report.watermarked_sha256 or 'N/A'}",
+            f"Device-Reported Event Timestamp: {report.provenance_event_timestamp or 'N/A'}",
+            "",
+            "--- LEDGER INCLUSION & 3-OF-4 VALIDATOR PROOF ---",
+            f"Ledger Inclusion: {report.ledger_inclusion_status}   |   Chain Audit: {report.chain_verification_status}",
+            f"Block Height: {report.block_height if report.block_height is not None else 'N/A'}",
+            f"Block Hash: {report.block_hash or 'N/A'}",
+            f"Merkle Root: {report.merkle_root or 'N/A'}",
+            f"Quorum Signatures: {report.quorum_signature_count if report.quorum_signature_count is not None else 0} / 4 (Threshold 3 of 4)",
+            f"Validator IDs: {', '.join(report.validator_ids) if report.validator_ids else 'None'}",
+            "",
+            "--- EVIDENCE CHAIN ---",
+            *[f"  {idx + 1}. {step}" for idx, step in enumerate(report.evidence_chain)],
+            "",
+            "--- EVIDENCE CHECKS ---",
+            *[
+                f"  [{'PASS' if chk.passed else 'FAIL'}] {chk.step} ({chk.category}): {chk.detail}"
+                for chk in report.evidence_checks
+            ],
+            "",
+            "--- REPORT INTEGRITY (NOT A VALIDATOR SIGNATURE) ---",
+            f"Canonical Report SHA-256: {report.report_hash}",
+            "Note: This SHA-256 digest detects post-generation edits to the report; it is NOT an independent validator signature.",
+            "",
+            "--- LIMITATIONS & INTERPRETATION ---",
+            "VERITAS verifies cryptographic evidence linking an extracted session watermark to a recipient-signed provenance event and a validator-approved ledger record. This does not independently establish physical custody, human identity, or malicious intent.",
+            *[f"  * {lim}" for lim in report.limitations],
+        ]
+
+        wrapped_lines: list[str] = []
+        for line in lines:
+            if len(line) <= 92:
+                wrapped_lines.append(line)
+            else:
+                remaining = line
+                while len(remaining) > 92:
+                    wrapped_lines.append(remaining[:92])
+                    remaining = "  " + remaining[92:]
+                if remaining:
+                    wrapped_lines.append(remaining)
+
+        line_height = 12
+        margin_x = 42
+        start_y = 48
+        max_lines_per_page = 57
+        for offset in range(0, len(wrapped_lines), max_lines_per_page):
+            page = doc.new_page(width=612, height=792)
+            chunk = wrapped_lines[offset : offset + max_lines_per_page]
+            y = start_y
+            for text_line in chunk:
+                page.insert_text((margin_x, y), text_line, fontsize=8.5, fontname="cour")
+                y += line_height
+
+        return doc.tobytes(), f"veritas_attribution_{report.report_id}.pdf"
+    finally:
+        doc.close()

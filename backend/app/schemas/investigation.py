@@ -122,6 +122,40 @@ class InvestigationEvidenceResponse(BaseModel):
     limitations: list[str]
 
 
+class InvestigationSummaryItem(BaseModel):
+    """Metadata-only summary item for listing investigation reports without PDF contents."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    report_id: str
+    report_version: str
+    created_at: str
+    uploaded_file_sha256: str
+    uploaded_file_size_bytes: int
+    overall_attribution_status: OverallAttributionStatus
+    extraction_status: str
+    watermark_id: str | None = None
+    event_id: str | None = None
+    document_id: str | None = None
+    recipient_id: str | None = None
+    block_height: int | None = None
+    report_hash: str
+
+
+class InvestigationListResponse(BaseModel):
+    """Paginated metadata-only investigation history response with real database totals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[InvestigationSummaryItem]
+    total: int
+    page: int
+    page_size: int
+    verified_count: int
+    unverified_count: int
+    max_upload_bytes: int
+
+
 def _normalize_for_canonical_hash(value: Any) -> Any:
     """Convert floats deterministically so `canonical_serialize` never rejects telemetry ratios."""
     if isinstance(value, float):

@@ -5,6 +5,10 @@ import { useSystemHealth } from "./hooks/useSystemHealth.js";
 import { ModulePlaceholderPage } from "./pages/ModulePlaceholderPage.jsx";
 import { OverviewPage } from "./pages/OverviewPage.jsx";
 import { SettingsPage } from "./pages/SettingsPage.jsx";
+import { InvestigationHistoryPage } from "./pages/investigations/InvestigationHistoryPage.jsx";
+import { InvestigationReportDetailPage } from "./pages/investigations/InvestigationReportDetailPage.jsx";
+import { InvestigatorOverviewPage } from "./pages/investigations/InvestigatorOverviewPage.jsx";
+import { NewInvestigationPage } from "./pages/investigations/NewInvestigationPage.jsx";
 
 const ROUTE_TITLES = {
   "/": "Overview",
@@ -12,13 +16,21 @@ const ROUTE_TITLES = {
   "/recipients": "Recipients",
   "/distribution": "Distribution",
   "/audit-ledger": "Audit Ledger",
-  "/investigations": "Investigations",
+  "/investigations": "Investigator Overview",
+  "/investigations/new": "New Investigation",
+  "/investigations/history": "Investigation History",
   "/settings": "Settings",
 };
 
+function resolvePageTitle(pathname) {
+  if (ROUTE_TITLES[pathname]) return ROUTE_TITLES[pathname];
+  if (pathname.startsWith("/investigations/reports/")) return "Attribution Report Details";
+  return "Overview";
+}
+
 export default function App() {
   const location = useLocation();
-  const pageTitle = ROUTE_TITLES[location.pathname] || "Overview";
+  const pageTitle = resolvePageTitle(location.pathname);
   const {
     connectionState,
     healthData,
@@ -70,7 +82,19 @@ export default function App() {
         />
         <Route
           path="/investigations"
-          element={<ModulePlaceholderPage moduleKey="investigations" />}
+          element={<InvestigatorOverviewPage />}
+        />
+        <Route
+          path="/investigations/new"
+          element={<NewInvestigationPage />}
+        />
+        <Route
+          path="/investigations/history"
+          element={<InvestigationHistoryPage />}
+        />
+        <Route
+          path="/investigations/reports/:reportId"
+          element={<InvestigationReportDetailPage />}
         />
         <Route
           path="/settings"

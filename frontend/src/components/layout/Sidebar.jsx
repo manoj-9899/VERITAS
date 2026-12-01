@@ -1,9 +1,11 @@
 import {
   Activity,
   FileLock2,
+  FileSearch,
+  History,
   LayoutDashboard,
   Link2,
-  SearchCheck,
+  PlusCircle,
   Send,
   Settings,
   ShieldCheck,
@@ -18,8 +20,13 @@ export const NAV_ITEMS = [
   { to: "/recipients", label: "Recipients", icon: Users },
   { to: "/distribution", label: "Distribution", icon: Send },
   { to: "/audit-ledger", label: "Audit Ledger", icon: Link2 },
-  { to: "/investigations", label: "Investigations", icon: SearchCheck },
   { to: "/settings", label: "Settings", icon: Settings },
+];
+
+export const INVESTIGATOR_NAV_ITEMS = [
+  { to: "/investigations", label: "Investigator Overview", icon: FileSearch, end: true },
+  { to: "/investigations/new", label: "New Investigation", icon: PlusCircle },
+  { to: "/investigations/history", label: "Investigation History", icon: History },
 ];
 
 /**
@@ -54,31 +61,60 @@ export function Sidebar({ onNavigate, onCloseMobile, showCloseButton = false }) 
         )}
       </div>
 
-      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-4">
-        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Platform Console
-        </p>
-        <ul className="space-y-1">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-            <li key={to}>
-              <NavLink
-                to={to}
-                end={end}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? "border border-sky-500/30 bg-sky-500/10 text-sky-300"
-                      : "border border-transparent text-slate-300 hover:bg-slate-800/60 hover:text-slate-100"
-                  }`
-                }
-              >
-                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                <span>{label}</span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        <div>
+          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Platform Console
+          </p>
+          <ul className="space-y-1">
+            {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  end={end}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "border border-sky-500/30 bg-sky-500/10 text-sky-300"
+                        : "border border-transparent text-slate-300 hover:bg-slate-800/60 hover:text-slate-100"
+                    }`
+                  }
+                >
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span>{label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div>
+          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-sky-400/90">
+            Investigator Console
+          </p>
+          <ul className="space-y-1">
+            {INVESTIGATOR_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  end={end}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "border border-sky-500/30 bg-sky-500/10 text-sky-300"
+                        : "border border-transparent text-slate-300 hover:bg-slate-800/60 hover:text-slate-100"
+                    }`
+                  }
+                >
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span>{label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
       </nav>
 
       <div className="border-t border-slate-800/90 p-4">

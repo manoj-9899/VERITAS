@@ -342,6 +342,27 @@ def test_e2e_verified_attribution_report_integrity_and_negative_extractions(
         assert g_ev.json()["provenance_record_summary"]["event_id"] == dec_res.provenance_event_id
         assert g_ev.json()["ledger_certificate_summary"]["block_height"] == 1
 
+        # GET /api/investigations history listing returns metadata-only summary with real counts
+        g_list = _request(app, "GET", "/api/investigations")
+        assert g_list.status_code == 200
+        list_body = g_list.json()
+        assert list_body["total"] >= 1
+        assert list_body["verified_count"] >= 1
+        assert list_body["max_upload_bytes"] > 0
+        assert list_body["items"][0]["recipient_id"] == alice_id
+
+        # GET /api/investigations/{report_id}/export/pdf produces valid readable PDF without saving to disk
+        g_pdf = _request(app, "GET", f"/api/investigations/{report['report_id']}/export/pdf")
+        assert g_pdf.status_code == 200
+        assert g_pdf.headers["content-type"] == "application/pdf"
+        assert g_pdf.content.startswith(b"%PDF-")
+        exported_doc = pymupdf.open(stream=g_pdf.content, filetype="pdf")
+        exported_text = "\n".join(page.get_text() for page in exported_doc)
+        exported_doc.close()
+        assert "ATTRIBUTION_VERIFIED" in exported_text
+        assert report["report_hash"] in exported_text
+        assert "NOT A VALIDATOR SIGNATURE" in exported_text
+
         # Backend DB stores only metadata (no %PDF- bytes in investigation_reports)
         db_bytes = (tmp_path / "backend" / "veritas.db").read_bytes()
         assert b"%PDF-" not in db_bytes
@@ -369,6 +390,17 @@ def test_e2e_verified_attribution_report_integrity_and_negative_extractions(
         assert r_clean.json()["overall_attribution_status"] == "WATERMARK_NOT_FOUND"
         assert r_clean.json()["extraction_status"] == "NOT_FOUND"
         assert r_clean.json()["recipient_id"] is None
+
+        # Verify unverified reports expose recipient_id=None in GET /api/investigations list
+        g_filtered = _request(
+            app,
+            "GET",
+            "/api/investigations",
+            params={"status": "WATERMARK_NOT_FOUND"},
+        )
+        assert g_filtered.status_code == 200
+        assert g_filtered.json()["total"] == 1
+        assert g_filtered.json()["items"][0]["recipient_id"] is None
 
         # Negative Extraction Case 2: Valid watermark never logged in provenance DB -> WATERMARK_FOUND_NO_EVENT
         unknown_wm_pdf, _ = embed_watermark_bytes(_make_pdf_bytes("Unknown Session"), create_watermark_payload())

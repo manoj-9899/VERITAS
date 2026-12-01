@@ -19,8 +19,9 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 6, Prompt 1 (Implemented):** Canonical `DECRYPTION_PROVENANCE` event schema (`shared/provenance.py`), recipient `ML-DSA-65` local provenance signing & `0600` offline outbox (`desktop/app/provenance_outbox.py`), portable signed JSON export, and backend signature verification + `pending_ledger` storage (`POST /api/provenance`, `GET /api/provenance`).
 - **Milestone 6, Prompt 2 (Implemented):** Four-validator `3-of-4` ML-DSA-65 threshold-signed replicated append-only ledger (`ledger/`, `shared/ledger.py`) with independent per-node SQLite chains, durable per-height voting locks, signed registry snapshot verification, offline node catch-up, tamper detection, backend coordinator routes (`/api/ledger/*`), and `scripts/init_validators.sh` / `start_validators.sh` / `stop_validators.sh`.
 - **Milestone 7, Prompt 1 (Implemented):** Backend forensic leak attribution engine (`backend/app/services/attribution_service.py`, `/api/investigations/attribute`, `/api/investigations/{report_id}`, `/api/investigations/{report_id}/evidence`) performing in-memory PDF intake, DCT watermark extraction, ML-DSA-65 provenance verification, independent 3-of-4 ledger proof verification, and canonical `report_hash` metadata-only reporting.
+- **Milestone 7, Prompt 2 (Implemented):** Investigator Forensic Console (`frontend/src/pages/investigations/`, `/investigations`, `/investigations/new`, `/investigations/history`, `/investigations/reports/:reportId`) with drag-and-drop PDF validation, synchronous backend pipeline UI, 7-stage evidence chain, 3-of-4 validator readiness, `GET /api/investigations` metadata history, JSON & `GET /api/investigations/{report_id}/export/pdf` exports, and prominent forensic limitations.
 - **Upcoming Milestones:**
-  1. Web console investigator UI & final end-to-end polish.
+  1. Final end-to-end integration & demonstration polish.
 
 ---
 
@@ -136,5 +137,6 @@ npm --prefix frontend run build
 - [Decryption Provenance & ML-DSA-65 Signing](docs/decryption_provenance.md)
 - [Replicated 4-Validator Provenance Ledger](docs/replicated_ledger.md)
 - [Forensic Leak Attribution Engine](docs/forensic_attribution.md)
+- [Investigator Forensic Console](docs/investigator_console.md)
 - [Threat Model & Limitations](docs/threat_model.md)
 - [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

@@ -1,0 +1,80 @@
+# ==============================================================================
+# VERITAS .gitignore
+# Excludes environments, caches, secrets, private keys, databases, and runtime
+# generated/encrypted/decrypted documents.
+# ==============================================================================
+
+# --- Python environments & caches ---
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# --- Node.js / React / Vite ---
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# --- Local SQLite databases ---
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# --- Private keys, keystores, and secrets (NEVER commit real keys) ---
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.sk
+*.priv
+*.secret
+secrets/
+keys/
+keystores/
+validator_keys/
+.env
+.env.*
+!.env.example
+
+# --- Runtime storage & generated/sensitive documents ---
+storage/*
+!storage/.gitkeep
+*.veritas
+*.enc
+*.pdf
+!docs/**/*.pdf
+tmp/
+temp/
+*.log
+
+# --- Sensitive test outputs & local scratch ---
+tests/output/
+tests/tmp/
+test_artifacts/
+
+# --- Editor / OS metadata ---
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

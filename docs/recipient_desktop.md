@@ -9,10 +9,13 @@ This document describes the architecture, key-generation workflow, encrypted vau
 Built with **PySide6** using a dark navy cybersecurity layout matching the VERITAS web console:
 
 * `desktop/main.py` — Entry point (`python -m desktop.main`) initializing `QApplication`, applying the dark theme, and wiring auto-lock on `aboutToQuit`.
-* `desktop/app/config.py` — Resolves the per-user Linux XDG data directory outside the repository.
-* `desktop/app/vault.py` — `KeyVaultManager` handling `ML-KEM-768` / `ML-DSA-65` key generation via `crypto_engine`, Argon2id + HKDF-SHA256 + AES-256-GCM sealing/unsealing, lock/unlock lifecycle, protected identity reset, and public identity export.
+* `desktop/app/config.py` — Resolves the per-user Linux XDG data directory outside the repository (`identity_vault.json`, `identity_binding.json`, `decryption_history.json`).
+* `desktop/app/vault.py` — `KeyVaultManager` handling `ML-KEM-768` / `ML-DSA-65` key generation via `crypto_engine`, Argon2id + HKDF-SHA256 + AES-256-GCM sealing/unsealing, `ML-DSA-65`-signed backend recipient UUID binding, lock/unlock lifecycle, protected identity reset, and public identity export.
+* `desktop/app/package_importer.py` — Bounded ZIP validation (ZIP bomb protection, path traversal & symlink checks, duplicate/missing file checks, manifest & envelope schema verification).
+* `desktop/app/decryptor.py` — Recipient identity verification, `ML-KEM-768` DEK recovery, `AES-256-GCM` decryption, SHA-256 verification, PDF validation, and atomic local PDF saving (`0600`).
+* `desktop/app/history.py` — Metadata-only local decryption history (`decryption_history.json`).
 * `desktop/app/ui/main_window.py` — `VeritasDesktopWindow` with 5 navigation views (`Overview`, `My Cryptographic Keys`, `Import Document Package`, `Decrypted Documents`, `Settings`), live vault status badge, and `closeEvent` auto-lock.
-* `desktop/app/ui/screens/` — Modular screen implementations (`overview_screen.py`, `keys_screen.py`, `placeholder_screens.py`, `settings_screen.py`).
+* `desktop/app/ui/screens/` — Modular screen implementations (`overview_screen.py`, `keys_screen.py`, `import_screen.py`, `decrypted_screen.py`, `settings_screen.py`).
 
 ---
 
@@ -87,3 +90,40 @@ The `registration_payload` object matches the backend `POST /api/recipients` sch
 * Private keys reside in memory (`UnlockedIdentity`) only while the vault is unlocked.
 * Clicking **Lock Vault** or closing the desktop application automatically invokes `vault_manager.lock()`, clearing references to `UnlockedIdentity` and triggering `gc.collect()`.
 * **Python Memory Zeroization Limitation:** Because Python `bytes` objects are immutable and managed by Python's garbage collector, freed memory buffers holding private keys or passphrases cannot be deterministically overwritten in RAM before reallocation. Passphrase `bytearray` input buffers are overwritten in `finally`, while `bytes` returned by C extensions (`liboqs`, `cryptography`) remain subject to Python's memory model.
+
+---
+
+## 6. Package Import, Identity Binding & Document Decryption Workflow
+
+### 6.1 Distribution ZIP Package Format (`veritas-pkg-v1`)
+The desktop importer (`desktop/app/package_importer.py`) accepts ZIP packages exported by `GET /api/documents/{document_id}/distributions/{recipient_id}/package`, requiring **exactly** three files at the archive root:
+1. `encrypted_document.bin` — shared `AES-256-GCM` ciphertext (+ 16-byte tag).
+2. `manifest.json` — `veritas-pkg-v1` metadata (`document_id`, `recipient_id`, `title`, `original_filename`, `nonce_b64`, `plaintext_sha256`, `ciphertext_sha256`, `file_size_bytes`, `encrypted_size_bytes`, `aad_metadata`).
+3. `recipient_envelope.json` — recipient-specific `RecipientKeyEnvelope` (`veritas-env-v1`, `ML-KEM-768`, `HKDF-SHA256`, `AES-256-GCM`).
+
+Before any cryptographic decryption begins, the importer enforces:
+* Maximum compressed size (`64 MiB`), maximum decompressed total size (`64 MiB` streaming limit to block ZIP bombs), and `1 MiB` JSON limit.
+* Strict entry-name checks rejecting path traversal (`..`, `/`, `\`), subdirectories, symbolic links, duplicate entries, and missing/extra files.
+* `.pdf` document extension check (non-PDF packages are rejected).
+
+### 6.2 Local Recipient Identity Binding
+Because the backend assigns its own `Recipient.id` UUID during registration (`POST /api/recipients`), the recipient explicitly binds their verified backend Recipient UUID in **My Cryptographic Keys** while the vault is unlocked:
+* `KeyVaultManager.bind_registered_recipient_id(recipient_id)` signs `{identity_id, registered_recipient_id, kem_key_fingerprint, dsa_key_fingerprint, bound_at}` with the recipient's local `ML-DSA-65` private key (`domain = "VERITAS-RECIPIENT-BINDING-v1"`) and writes `identity_binding.json` atomically (`0600`).
+* Before decryption, `get_registered_recipient_id()` verifies the `ML-DSA-65` signature against `dsa_public_key` and confirms the package's `recipient_id` matches the bound UUID. **The desktop client never infers or trusts identity solely from an untrusted ZIP package.**
+
+### 6.3 Decryption Sequence & Cryptographic vs. Metadata Integrity
+1. **Vault Unlock & Identity Match:** Confirm vault is unlocked and package `recipient_id` matches the locally bound UUID.
+2. **ML-KEM-768 Decapsulation & HKDF:** Decapsulate `kem_ciphertext` with local `sk_kem` and re-derive the 256-bit `KEK` via `HKDF-SHA256` (`hkdf_salt`, `VERITAS-v1-CEK-WRAP`, `document_id`, `recipient_id`).
+3. **DEK Unwrap (`AES-256-GCM`):** Unwrap the DEK while authenticating `canonical_serialize(authenticated_metadata)`.
+4. **Document Decryption (`AES-256-GCM`):** Decrypt `encrypted_document.bin` in memory on a background `QThread` worker using `nonce_b64` and `canonical_serialize(aad_metadata)`.
+5. **Plaintext & Format Verification:** Verify `SHA-256(plaintext) == plaintext_sha256`, `len(plaintext) == file_size_bytes`, and `%PDF-` header magic bytes.
+
+> **What AES-GCM vs. Package Metadata Guarantee:**
+> * **AES-256-GCM** cryptographically proves that `wrapped_dek`, `authenticated_metadata`, `encrypted_document.bin`, and `aad_metadata` were not modified after encryption by the holder of the DEK/KEK.
+> * **`manifest.json` metadata** (such as `title`, `original_filename`, and `plaintext_sha256` outside AAD) reflects what the backend packaged—comparing `SHA-256(plaintext)` against both `aad_metadata["doc_sha256"]` and `manifest["plaintext_sha256"]` binds the recovered plaintext to the authenticated document digest.
+
+### 6.4 Safe Local PDF Saving & Metadata History
+* Verified plaintext is held only transiently in memory until the user chooses a `.pdf` destination via save dialog (with explicit overwrite confirmation if the file already exists).
+* `save_verified_pdf(...)` writes atomically (`O_CREAT | O_EXCL` temp file with `0600` + `os.fsync` + `os.replace`) **only after** all AEAD and SHA-256 checks succeed. Failed decryptions never write plaintext files.
+* Completed decryptions record only non-secret metadata in `decryption_history.json` (`Decrypted Documents` screen); plaintext PDFs and recovered DEKs are never stored in history or sent to the backend.
+

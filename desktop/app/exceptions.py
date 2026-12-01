@@ -27,3 +27,35 @@ class InvalidPassphraseError(VaultError):
 
 class VaultCorruptedError(VaultError):
     """Raised when the vault file is malformed, tampered with, or has invalid metadata."""
+
+
+class PackageError(DesktopError):
+    """Base exception for VERITAS distribution ZIP package import and decryption."""
+
+
+class PackageValidationError(PackageError):
+    """Raised when a ZIP package has invalid structure, path traversal, bomb limits, or bad metadata."""
+
+
+class RecipientIdentityMismatchError(PackageError):
+    """Raised when the package recipient ID does not match the vault's bound backend recipient ID."""
+
+
+class IntegrityVerificationError(PackageError):
+    """Raised when AEAD authentication or SHA-256 verification fails."""
+
+
+class UnsupportedDocumentTypeError(PackageError):
+    """Raised when a package contains a non-PDF document."""
+
+
+class PackageSaveError(PackageError):
+    """Raised when saving the verified decrypted PDF fails."""
+
+
+class DestinationExistsError(PackageSaveError):
+    """Raised when the target PDF file already exists and overwrite was not confirmed."""
+
+
+class DecryptionCancelledError(PackageError):
+    """Raised when the user cancels an in-progress decryption operation."""

@@ -16,9 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from desktop.app.config import DesktopConfig
+from desktop.app.history import DecryptionHistoryStore
+from desktop.app.ui.screens.decrypted_screen import DecryptedDocumentsScreen
+from desktop.app.ui.screens.import_screen import ImportPackageScreen
 from desktop.app.ui.screens.keys_screen import KeysScreen
 from desktop.app.ui.screens.overview_screen import OverviewScreen
-from desktop.app.ui.screens.placeholder_screens import ComingSoonScreen
 from desktop.app.ui.screens.settings_screen import SettingsScreen
 from desktop.app.vault import KeyVaultManager
 
@@ -123,28 +125,14 @@ class VeritasDesktopWindow(QMainWindow):
         root_layout.addWidget(right_pane, stretch=1)
 
         # Screens
+        self.history_store = DecryptionHistoryStore(self.vault_manager.config)
         self.overview_screen = OverviewScreen(self.vault_manager)
         self.keys_screen = KeysScreen(self.vault_manager)
-        self.import_screen = ComingSoonScreen(
-            "Import Document Package",
-            "Milestone 4, Prompt 2",
-            "Offline .zip package verification, ML-KEM-768 decapsulation, and AES-256-GCM decryption.",
-            [
-                "Open recipient .zip packages exported by the VERITAS backend",
-                "Unwrap the document DEK locally using your unlocked ML-KEM-768 secret key",
-                "Verify ciphertext and plaintext SHA-256 integrity hashes before rendering",
-            ],
+        self.import_screen = ImportPackageScreen(
+            self.vault_manager,
+            self.history_store,
         )
-        self.decrypted_screen = ComingSoonScreen(
-            "Decrypted Documents",
-            "Milestone 4–5",
-            "Local in-memory PDF viewing with per-session invisible forensic watermarking and ML-DSA-65 provenance signing.",
-            [
-                "Embed a unique invisible watermark per decryption session",
-                "Sign canonical decryption provenance records with ML-DSA-65",
-                "View decrypted documents safely without persisting unwatermarked plaintext",
-            ],
-        )
+        self.decrypted_screen = DecryptedDocumentsScreen(self.history_store)
         self.settings_screen = SettingsScreen(self.vault_manager)
 
         self._screens: dict[str, tuple[QWidget, str]] = {
@@ -159,6 +147,9 @@ class VeritasDesktopWindow(QMainWindow):
 
         self.overview_screen.navigate_requested.connect(self.navigate_to)
         self.keys_screen.vault_state_changed.connect(self._on_vault_state_changed)
+        self.import_screen.vault_state_changed.connect(self._on_vault_state_changed)
+        self.import_screen.decryption_recorded.connect(self.decrypted_screen.refresh)
+        self.import_screen.open_keys_requested.connect(lambda: self.navigate_to("keys"))
 
         self.navigate_to("overview")
         self._update_vault_badge()
@@ -179,16 +170,24 @@ class VeritasDesktopWindow(QMainWindow):
             self.overview_screen.refresh()
         elif key == "keys":
             self.keys_screen.refresh()
+        elif key == "import":
+            self.import_screen.refresh()
+        elif key == "decrypted":
+            self.decrypted_screen.refresh()
 
     def _on_vault_state_changed(self) -> None:
         self._update_vault_badge()
         self.overview_screen.refresh()
+        self.keys_screen.refresh()
+        self.import_screen.refresh()
 
     def _lock_from_header(self) -> None:
+        self.import_screen.clear_transient_plaintext()
         self.vault_manager.lock()
         self._update_vault_badge()
         self.overview_screen.refresh()
         self.keys_screen.refresh()
+        self.import_screen.refresh()
 
     def _update_vault_badge(self) -> None:
         if not self.vault_manager.vault_exists():
@@ -211,5 +210,6 @@ class VeritasDesktopWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Automatically lock the key vault and clear key references on exit."""
+        self.import_screen.clear_transient_plaintext()
         self.vault_manager.lock()
         super().closeEvent(event)

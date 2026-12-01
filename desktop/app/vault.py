@@ -32,6 +32,8 @@ from crypto_engine.signatures import (
     SIGNATURE_ALGORITHM,
     SigningKeyPair,
     generate_signing_keypair,
+    sign_payload,
+    verify_payload,
 )
 from crypto_engine.symmetric import (
     SYMMETRIC_ALGORITHM,
@@ -50,6 +52,8 @@ from desktop.app.exceptions import (
 
 VAULT_FORMAT_VERSION = "veritas-vault-v1"
 PUBLIC_IDENTITY_VERSION = "veritas-identity-v1"
+IDENTITY_BINDING_VERSION = "veritas-binding-v1"
+IDENTITY_BINDING_DOMAIN = "VERITAS-RECIPIENT-BINDING-v1"
 KDF_ALGORITHM = "Argon2id"
 KDF_SALT_BYTES = 16
 MIN_PASSPHRASE_LENGTH = 8
@@ -456,6 +460,11 @@ class KeyVaultManager:
         if confirmation_text.strip() != "RESET":
             raise VaultError("Protected identity reset requires typing 'RESET'.")
         self.lock()
+        if self.config.binding_path.exists():
+            try:
+                self.config.binding_path.unlink()
+            except OSError:
+                pass
         return self.create_identity(new_passphrase, overwrite=True)
 
     def unlock(self, passphrase: str) -> UnlockedIdentity:
@@ -569,3 +578,87 @@ class KeyVaultManager:
             encoding="utf-8",
         )
         return target
+
+    def bind_registered_recipient_id(self, recipient_id: str) -> str:
+        """Bind the backend-assigned Recipient UUID to this vault with an ML-DSA-65 signature.
+
+        Requires the vault to be unlocked so untrusted code or external files cannot
+        spoof the local recipient binding without possessing sk_dsa.
+        """
+        unlocked = self.get_unlocked_identity()
+        try:
+            normalized_uuid = str(uuid.UUID(recipient_id.strip()))
+        except (AttributeError, ValueError) as exc:
+            raise VaultError("Registered recipient ID must be a valid UUID.") from exc
+
+        binding_payload = {
+            "version": IDENTITY_BINDING_VERSION,
+            "identity_id": unlocked.metadata.identity_id,
+            "registered_recipient_id": normalized_uuid,
+            "kem_key_fingerprint": unlocked.metadata.kem_key_fingerprint,
+            "dsa_key_fingerprint": unlocked.metadata.dsa_key_fingerprint,
+            "bound_at": _utc_now_iso(),
+        }
+        signature = sign_payload(
+            unlocked.dsa_keypair.secret_key,
+            binding_payload,
+            domain=IDENTITY_BINDING_DOMAIN,
+        )
+        envelope_doc = {
+            "payload": binding_payload,
+            "signature_algorithm": SIGNATURE_ALGORITHM,
+            "signature_b64": _b64_encode(signature),
+        }
+        _atomic_write_restricted(
+            self.config.binding_path,
+            json.dumps(envelope_doc, indent=2, sort_keys=True).encode("utf-8"),
+        )
+        return normalized_uuid
+
+    def get_registered_recipient_id(self) -> str | None:
+        """Return the cryptographically verified local recipient UUID binding, if set."""
+        if not self.config.binding_path.is_file():
+            return None
+
+        meta = self.get_public_metadata()
+        try:
+            doc = json.loads(self.config.binding_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise VaultCorruptedError("Identity binding file is unreadable or invalid JSON.") from exc
+
+        if not isinstance(doc, dict):
+            raise VaultCorruptedError("Identity binding root must be a JSON object.")
+
+        payload = doc.get("payload")
+        if not isinstance(payload, dict):
+            raise VaultCorruptedError("Identity binding missing payload.")
+
+        sig_bytes = _b64_decode(doc.get("signature_b64"), "signature_b64")
+        if doc.get("signature_algorithm") != SIGNATURE_ALGORITHM:
+            raise VaultCorruptedError("Unsupported identity binding signature algorithm.")
+
+        if not verify_payload(
+            meta.dsa_public_key,
+            payload,
+            sig_bytes,
+            domain=IDENTITY_BINDING_DOMAIN,
+        ):
+            raise VaultCorruptedError(
+                "Identity binding signature verification failed (possible tampering)."
+            )
+
+        if (
+            payload.get("version") != IDENTITY_BINDING_VERSION
+            or payload.get("identity_id") != meta.identity_id
+            or payload.get("kem_key_fingerprint") != meta.kem_key_fingerprint
+            or payload.get("dsa_key_fingerprint") != meta.dsa_key_fingerprint
+        ):
+            raise VaultCorruptedError(
+                "Identity binding does not match the active local vault identity."
+            )
+
+        rec_id = payload.get("registered_recipient_id")
+        try:
+            return str(uuid.UUID(str(rec_id)))
+        except ValueError as exc:
+            raise VaultCorruptedError("Identity binding contains an invalid UUID.") from exc

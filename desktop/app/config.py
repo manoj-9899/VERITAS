@@ -11,6 +11,8 @@ APP_SUBTITLE = "Recipient Key & Decryption Client"
 APP_VERSION = "0.1.0"
 DEFAULT_DIR_NAME = "veritas-desktop"
 VAULT_FILENAME = "identity_vault.json"
+BINDING_FILENAME = "identity_binding.json"
+HISTORY_FILENAME = "decryption_history.json"
 
 
 def default_linux_data_dir() -> Path:
@@ -39,6 +41,14 @@ class DesktopConfig:
     @property
     def vault_path(self) -> Path:
         return self.resolved_data_dir / VAULT_FILENAME
+
+    @property
+    def binding_path(self) -> Path:
+        return self.resolved_data_dir / BINDING_FILENAME
+
+    @property
+    def history_path(self) -> Path:
+        return self.resolved_data_dir / HISTORY_FILENAME
 
     def ensure_secure_data_dir(self) -> Path:
         """Create the local vault directory with owner-only permissions (0700)."""

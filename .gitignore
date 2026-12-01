@@ -53,6 +53,8 @@ pnpm-debug.log*
 *.vault
 *.vault.json
 identity_vault.json
+identity_binding.json
+decryption_history.json
 veritas_public_identity.json
 secrets/
 keys/

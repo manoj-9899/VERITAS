@@ -1,0 +1,448 @@
+"""Import Document Package and local decryption screen with background worker."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from desktop.app.decryptor import (
+    DecryptedDocumentResult,
+    decrypt_verified_package,
+    sanitize_pdf_filename,
+    save_verified_pdf,
+)
+from desktop.app.exceptions import DesktopError, DestinationExistsError
+from desktop.app.history import DecryptionHistoryStore
+from desktop.app.package_importer import ParsedVeritasPackage, inspect_and_load_package
+from desktop.app.ui.widgets import create_card
+from desktop.app.vault import KeyVaultManager
+
+
+class DecryptionWorker(QObject):
+    """Runs ML-KEM-768 decapsulation and AES-256-GCM decryption off the UI thread."""
+
+    stage_changed = Signal(str)
+    succeeded = Signal(object)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(
+        self,
+        package: ParsedVeritasPackage,
+        vault_manager: KeyVaultManager,
+    ) -> None:
+        super().__init__()
+        self._package = package
+        self._vault_manager = vault_manager
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        self._cancelled = True
+
+    def run(self) -> None:
+        try:
+            result = decrypt_verified_package(
+                self._package,
+                self._vault_manager,
+                cancel_check=lambda: self._cancelled,
+                stage_callback=self.stage_changed.emit,
+            )
+            self.succeeded.emit(result)
+        except DesktopError as exc:
+            self.failed.emit(str(exc))
+        except Exception:
+            self.failed.emit("Unexpected error during package decryption.")
+        finally:
+            self.finished.emit()
+
+
+class ImportPackageScreen(QWidget):
+    """Workflow screen for importing a VERITAS ZIP package, decrypting, and saving PDF."""
+
+    vault_state_changed = Signal()
+    decryption_recorded = Signal()
+    open_keys_requested = Signal()
+
+    def __init__(
+        self,
+        vault_manager: KeyVaultManager,
+        history_store: DecryptionHistoryStore,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.vault_manager = vault_manager
+        self.history_store = history_store
+
+        self._parsed_package: ParsedVeritasPackage | None = None
+        self._decrypted_result: DecryptedDocumentResult | None = None
+        self._worker_thread: QThread | None = None
+        self._worker: DecryptionWorker | None = None
+        self._current_state = "No package selected"
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+
+        title = QLabel("Import Document Package")
+        title.setObjectName("PageTitle")
+        layout.addWidget(title)
+
+        subtitle = QLabel(
+            "Select an encrypted VERITAS distribution ZIP package, verify its structure and "
+            "recipient envelope against your local vault identity, and save the verified PDF."
+        )
+        subtitle.setObjectName("MutedText")
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle)
+
+        # 1. Package selection + State banner
+        pkg_card, pkg_layout = create_card(
+            "1. Select & Validate Distribution Package",
+            "Only ZIP packages containing encrypted_document.bin, manifest.json, and recipient_envelope.json are accepted.",
+        )
+        picker_row = QHBoxLayout()
+        self.package_path_label = QLabel("No package selected")
+        self.package_path_label.setObjectName("MonoValue")
+        self.package_path_label.setWordWrap(True)
+        picker_row.addWidget(self.package_path_label, stretch=1)
+
+        self.select_btn = QPushButton("Select Package ZIP...")
+        self.select_btn.setObjectName("PrimaryButton")
+        self.select_btn.clicked.connect(self._handle_select_package)
+        picker_row.addWidget(self.select_btn)
+        pkg_layout.addLayout(picker_row)
+
+        self.state_label = QLabel("State: No package selected")
+        self.state_label.setObjectName("MonoValue")
+        pkg_layout.addWidget(self.state_label)
+        layout.addWidget(pkg_card)
+
+        # 2. Metadata & verification card
+        self.meta_card, meta_layout = create_card(
+            "2. Package Metadata & Integrity Checks",
+            "Review package details before decryption. Plaintext is never written before AEAD + SHA-256 checks succeed.",
+        )
+        self.meta_details_label = QLabel("No package loaded.")
+        self.meta_details_label.setObjectName("MonoValue")
+        self.meta_details_label.setWordWrap(True)
+        meta_layout.addWidget(self.meta_details_label)
+
+        self.integrity_label = QLabel("Integrity Verification: Pending decryption")
+        self.integrity_label.setObjectName("MutedText")
+        self.integrity_label.setWordWrap(True)
+        meta_layout.addWidget(self.integrity_label)
+        layout.addWidget(self.meta_card)
+
+        # 3. Inline Vault Unlock / Binding prompt
+        self.unlock_prompt_card, unlock_layout = create_card(
+            "Vault & Identity Requirement",
+            "Unlock your local vault (and ensure your backend Recipient UUID is bound) to decrypt.",
+        )
+        self.binding_warning_label = QLabel()
+        self.binding_warning_label.setObjectName("MutedText")
+        self.binding_warning_label.setWordWrap(True)
+        unlock_layout.addWidget(self.binding_warning_label)
+
+        unlock_row = QHBoxLayout()
+        self.inline_pass_input = QLineEdit()
+        self.inline_pass_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.inline_pass_input.setPlaceholderText("Enter vault passphrase")
+        unlock_row.addWidget(self.inline_pass_input, stretch=1)
+
+        self.inline_unlock_btn = QPushButton("Unlock Vault")
+        self.inline_unlock_btn.setObjectName("PrimaryButton")
+        self.inline_unlock_btn.clicked.connect(self._handle_inline_unlock)
+        unlock_row.addWidget(self.inline_unlock_btn)
+
+        self.go_keys_btn = QPushButton("Open My Cryptographic Keys")
+        self.go_keys_btn.setObjectName("SecondaryButton")
+        self.go_keys_btn.clicked.connect(self.open_keys_requested.emit)
+        unlock_row.addWidget(self.go_keys_btn)
+        unlock_layout.addLayout(unlock_row)
+        layout.addWidget(self.unlock_prompt_card)
+
+        # 4. Decrypt & Save controls
+        action_card, action_layout = create_card(
+            "3. Decrypt & Save Verified PDF",
+            "Decryption executes locally using ML-KEM-768 decapsulation and AES-256-GCM.",
+        )
+        btn_row = QHBoxLayout()
+        self.decrypt_btn = QPushButton("Decrypt & Verify Document")
+        self.decrypt_btn.setObjectName("PrimaryButton")
+        self.decrypt_btn.clicked.connect(self._handle_start_decryption)
+        btn_row.addWidget(self.decrypt_btn)
+
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setObjectName("DangerButton")
+        self.cancel_btn.clicked.connect(self._handle_cancel_decryption)
+        self.cancel_btn.hide()
+        btn_row.addWidget(self.cancel_btn)
+
+        self.save_pdf_btn = QPushButton("Save Verified PDF...")
+        self.save_pdf_btn.setObjectName("PrimaryButton")
+        self.save_pdf_btn.clicked.connect(self._handle_save_pdf)
+        self.save_pdf_btn.setEnabled(False)
+        btn_row.addWidget(self.save_pdf_btn)
+
+        btn_row.addStretch()
+        action_layout.addLayout(btn_row)
+        layout.addWidget(action_card)
+
+        # Feedback banner
+        self.feedback_frame = QFrame()
+        self.feedback_frame.setObjectName("SubCard")
+        fb_layout = QVBoxLayout(self.feedback_frame)
+        fb_layout.setContentsMargins(12, 10, 12, 10)
+        self.feedback_label = QLabel()
+        self.feedback_label.setWordWrap(True)
+        fb_layout.addWidget(self.feedback_label)
+        self.feedback_frame.hide()
+        layout.addWidget(self.feedback_frame)
+
+        layout.addStretch()
+        self.refresh()
+
+    def clear_transient_plaintext(self) -> None:
+        """Discard any decrypted PDF bytes held in memory."""
+        self._decrypted_result = None
+        self.save_pdf_btn.setEnabled(False)
+
+    def _set_state(self, state_name: str) -> None:
+        self._current_state = state_name
+        self.state_label.setText(f"State: {state_name}")
+
+    def _show_feedback(self, message: str, *, is_error: bool = False) -> None:
+        color = "#fda4af" if is_error else "#6ee7b7"
+        self.feedback_label.setStyleSheet(f"color: {color}; font-size: 12px;")
+        self.feedback_label.setText(message)
+        self.feedback_frame.show()
+
+    def load_package_from_path(self, zip_path: Path) -> None:
+        """Inspect and validate a distribution ZIP package into UI state."""
+        self.clear_transient_plaintext()
+        self._parsed_package = None
+        self._set_state("Package validation")
+        self.package_path_label.setText(str(zip_path))
+
+        try:
+            parsed = inspect_and_load_package(zip_path)
+        except DesktopError as exc:
+            self._set_state("Decryption failed")
+            self.meta_details_label.setText("Package validation failed.")
+            self.integrity_label.setText("Integrity Verification: Failed package validation")
+            self._show_feedback(str(exc), is_error=True)
+            self.refresh()
+            return
+
+        self._parsed_package = parsed
+        m = parsed.manifest
+        self.meta_details_label.setText(
+            f"Document Title: {m['title']}\n"
+            f"Original Filename: {m['original_filename']}\n"
+            f"Document ID: {m['document_id']}\n"
+            f"Distribution Recipient ID: {m['recipient_id']}\n"
+            f"Encryption Algorithm: {m['encryption_algorithm']} + "
+            f"{parsed.envelope.kem_algorithm} ({parsed.envelope.hkdf_algorithm})\n"
+            f"Declared Plaintext Size: {m['file_size_bytes']} bytes"
+        )
+        self.integrity_label.setText(
+            "Integrity Verification: Ciphertext SHA-256 verified; awaiting local AEAD & plaintext SHA-256 verification"
+        )
+        self.feedback_frame.hide()
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Synchronize button availability and state indicators with vault & package state."""
+        is_busy = self._worker_thread is not None and self._worker_thread.isRunning()
+        vault_exists = self.vault_manager.vault_exists()
+        unlocked = self.vault_manager.is_unlocked()
+        bound_id = None
+        if vault_exists:
+            try:
+                bound_id = self.vault_manager.get_registered_recipient_id()
+            except DesktopError:
+                bound_id = None
+
+        needs_unlock = vault_exists and not unlocked
+        needs_binding = vault_exists and bound_id is None
+        self.unlock_prompt_card.setVisible((not vault_exists) or needs_unlock or needs_binding)
+        self.inline_pass_input.setVisible(needs_unlock)
+        self.inline_unlock_btn.setVisible(needs_unlock)
+
+        if not vault_exists:
+            self.binding_warning_label.setText(
+                "No local key vault exists yet. Create your identity in 'My Cryptographic Keys' first."
+            )
+        elif needs_unlock:
+            self.binding_warning_label.setText(
+                "Your key vault is currently locked. Unlock it below to enable decryption."
+            )
+        elif needs_binding:
+            self.binding_warning_label.setText(
+                "Your local vault does not have a bound backend Recipient UUID yet. "
+                "Open 'My Cryptographic Keys' to bind your registered Recipient UUID."
+            )
+        else:
+            self.binding_warning_label.setText("")
+
+        if not is_busy and self._decrypted_result is None:
+            if self._parsed_package is None:
+                if self._current_state != "Decryption failed":
+                    self._set_state("No package selected")
+            elif not unlocked:
+                self._set_state("Vault locked")
+            elif bound_id is None:
+                self._set_state("Vault locked")
+            else:
+                self._set_state("Ready to decrypt")
+
+        can_decrypt = (
+            self._parsed_package is not None
+            and unlocked
+            and bound_id is not None
+            and not is_busy
+        )
+        self.decrypt_btn.setEnabled(can_decrypt)
+        self.select_btn.setEnabled(not is_busy)
+        self.cancel_btn.setVisible(is_busy)
+        self.save_pdf_btn.setEnabled(self._decrypted_result is not None and not is_busy)
+
+    def _handle_select_package(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select VERITAS Distribution Package",
+            str(Path.home()),
+            "VERITAS Packages (*.zip)",
+        )
+        if file_path:
+            self.load_package_from_path(Path(file_path))
+
+    def _handle_inline_unlock(self) -> None:
+        pw = self.inline_pass_input.text()
+        try:
+            self.vault_manager.unlock(pw)
+            self.inline_pass_input.clear()
+            self._show_feedback("Vault unlocked in memory.")
+            self.vault_state_changed.emit()
+            self.refresh()
+        except DesktopError as exc:
+            self.inline_pass_input.clear()
+            self._show_feedback(str(exc), is_error=True)
+
+    def _handle_start_decryption(self) -> None:
+        if self._parsed_package is None:
+            return
+        self.clear_transient_plaintext()
+        self._set_state("Decrypting")
+        self.feedback_frame.hide()
+
+        thread = QThread(self)
+        worker = DecryptionWorker(self._parsed_package, self.vault_manager)
+        worker.moveToThread(thread)
+
+        thread.started.connect(worker.run)
+        worker.stage_changed.connect(self._set_state)
+        worker.succeeded.connect(self._on_decryption_succeeded)
+        worker.failed.connect(self._on_decryption_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_worker_finished)
+
+        self._worker_thread = thread
+        self._worker = worker
+        self.refresh()
+        thread.start()
+
+    def _handle_cancel_decryption(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel()
+
+    def _on_decryption_succeeded(self, result: DecryptedDocumentResult) -> None:
+        self._decrypted_result = result
+        self._set_state("Decryption successful")
+        self.integrity_label.setText(
+            f"Integrity Verification: PASSED (AES-256-GCM AEAD + SHA-256 {result.plaintext_sha256[:16]}...)"
+        )
+        self._show_feedback(
+            "All cryptographic authentication and SHA-256 integrity checks passed. "
+            "Click 'Save Verified PDF...' to write the file locally."
+        )
+        self.save_pdf_btn.setEnabled(True)
+
+    def _on_decryption_failed(self, error_message: str) -> None:
+        self.clear_transient_plaintext()
+        self._set_state("Decryption failed")
+        self.integrity_label.setText("Integrity Verification: FAILED (no plaintext written)")
+        self._show_feedback(error_message, is_error=True)
+
+    def _on_worker_finished(self) -> None:
+        self._worker = None
+        self._worker_thread = None
+        self.refresh()
+
+    def _handle_save_pdf(self) -> None:
+        if self._decrypted_result is None:
+            return
+
+        default_name = sanitize_pdf_filename(self._decrypted_result.original_filename)
+        suggested_path = str(Path.home() / default_name)
+        chosen_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Verified Decrypted PDF",
+            suggested_path,
+            "PDF Documents (*.pdf)",
+        )
+        if not chosen_path:
+            return
+
+        target = Path(chosen_path)
+        allow_overwrite = False
+        if target.exists():
+            answer = QMessageBox.question(
+                self,
+                "Confirm Overwrite",
+                f"The file '{target.name}' already exists. Do you want to overwrite it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            allow_overwrite = True
+
+        try:
+            saved = save_verified_pdf(
+                self._decrypted_result.plaintext_bytes,
+                target,
+                allow_overwrite=allow_overwrite,
+            )
+            self.history_store.add_entry(
+                document_id=self._decrypted_result.document_id,
+                title=self._decrypted_result.title,
+                original_filename=self._decrypted_result.original_filename,
+                recipient_id=self._decrypted_result.recipient_id,
+                encryption_algorithm=self._decrypted_result.encryption_algorithm,
+                plaintext_sha256=self._decrypted_result.plaintext_sha256,
+                file_size_bytes=self._decrypted_result.file_size_bytes,
+                saved_path=saved,
+                decrypted_at=self._decrypted_result.verified_at,
+            )
+            self.clear_transient_plaintext()
+            self.decryption_recorded.emit()
+            self._show_feedback(f"Verified PDF saved atomically to: {saved}")
+        except DestinationExistsError as exc:
+            self._show_feedback(str(exc), is_error=True)
+        except DesktopError as exc:
+            self._show_feedback(str(exc), is_error=True)

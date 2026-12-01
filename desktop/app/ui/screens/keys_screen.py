@@ -172,6 +172,32 @@ class KeysScreen(QWidget):
         id_layout.addLayout(actions_row)
         layout.addWidget(self.identity_card)
 
+        # 4. Backend Recipient UUID binding card
+        self.binding_card, bind_layout = create_card(
+            "Registered Backend Recipient ID Binding",
+            "After your administrator registers your exported public keys, paste your verified "
+            "backend Recipient UUID here while the vault is unlocked. Package imports verify "
+            "against this ML-DSA-65 signed local binding and never trust package data alone.",
+        )
+        self.bound_id_label = QLabel("Bound Recipient UUID: Not bound yet")
+        self.bound_id_label.setObjectName("MonoValue")
+        self.bound_id_label.setWordWrap(True)
+        bind_layout.addWidget(self.bound_id_label)
+
+        bind_row = QHBoxLayout()
+        self.recipient_id_input = QLineEdit()
+        self.recipient_id_input.setPlaceholderText(
+            "Paste verified backend Recipient UUID (e.g. b7c0c376-6f73-4f8e-9a4e-690cb6ec2925)"
+        )
+        bind_row.addWidget(self.recipient_id_input, stretch=1)
+
+        self.bind_btn = QPushButton("Bind Recipient UUID")
+        self.bind_btn.setObjectName("PrimaryButton")
+        self.bind_btn.clicked.connect(self._handle_bind_recipient_id)
+        bind_row.addWidget(self.bind_btn)
+        bind_layout.addLayout(bind_row)
+        layout.addWidget(self.binding_card)
+
         # Feedback banner
         self.feedback_frame = QFrame()
         self.feedback_frame.setObjectName("SubCard")
@@ -200,24 +226,35 @@ class KeysScreen(QWidget):
         self.create_card.setVisible(not exists)
         self.unlock_card.setVisible(exists)
         self.identity_card.setVisible(exists)
+        self.binding_card.setVisible(exists)
 
         self.unlock_pass_input.setVisible(exists and not unlocked)
         self.unlock_btn.setVisible(exists and not unlocked)
         self.lock_btn.setVisible(exists and unlocked)
+        self.recipient_id_input.setEnabled(unlocked)
+        self.bind_btn.setEnabled(unlocked)
 
         if not exists:
             return
 
         try:
             meta = self.vault_manager.get_public_metadata()
+            bound_id = self.vault_manager.get_registered_recipient_id()
             self.meta_label.setText(
                 f"Identity ID: {meta.identity_id}   |   "
                 f"Generated: {meta.created_at}   |   "
                 f"Vault: {'UNLOCKED' if unlocked else 'LOCKED'}"
             )
+            self.bound_id_label.setText(
+                f"Bound Recipient UUID: {bound_id}"
+                if bound_id
+                else "Bound Recipient UUID: Not bound yet (unlock vault to bind)"
+            )
             self.reg_status_label.setText(
-                "Registration Status: Ready for Administrator Registration "
-                "(export JSON and register via POST /api/recipients; offline desktop tracks local identity only)."
+                "Registration Status: Bound to Recipient UUID & Ready for Package Decryption."
+                if bound_id
+                else "Registration Status: Ready for Administrator Registration "
+                "(export JSON, register via POST /api/recipients, then bind your Recipient UUID below)."
             )
             self.kem_fp_row.set_fingerprint(meta.kem_key_fingerprint)
             self.dsa_fp_row.set_fingerprint(meta.dsa_key_fingerprint)
@@ -259,6 +296,19 @@ class KeysScreen(QWidget):
         self._show_feedback("Vault locked and in-memory key references cleared.")
         self.refresh()
         self.vault_state_changed.emit()
+
+    def _handle_bind_recipient_id(self) -> None:
+        raw_id = self.recipient_id_input.text()
+        try:
+            bound = self.vault_manager.bind_registered_recipient_id(raw_id)
+            self.recipient_id_input.clear()
+            self._show_feedback(
+                f"Bound verified Recipient UUID '{bound}' with local ML-DSA-65 signature."
+            )
+            self.refresh()
+            self.vault_state_changed.emit()
+        except DesktopError as exc:
+            self._show_feedback(str(exc), is_error=True)
 
     def _handle_export_public_identity(self) -> None:
         default_path = str(Path.home() / "veritas_public_identity.json")

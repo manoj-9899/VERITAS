@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM model preparing document metadata storage for Milestone 3 Prompt 2."""
+"""SQLAlchemy ORM model for encrypted document metadata in VERITAS."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.db.base import Base
 
 if TYPE_CHECKING:
+    from backend.app.models.distribution import DocumentDistribution
     from backend.app.models.recipient import Recipient
 
 
@@ -62,7 +63,22 @@ class Document(Base):
         nullable=False,
         default="AES-256-GCM",
     )
+    envelope_version: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="veritas-env-v1",
+    )
+    encryption_nonce_b64: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+    storage_filename: Mapped[str | None] = mapped_column(
+        String(128),
+        unique=True,
+        nullable=True,
+    )
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    encrypted_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -91,4 +107,8 @@ class Document(Base):
 
     created_by_recipient: Mapped[Recipient | None] = relationship(
         back_populates="created_documents",
+    )
+    distributions: Mapped[list[DocumentDistribution]] = relationship(
+        back_populates="document",
+        cascade="save-update, merge",
     )

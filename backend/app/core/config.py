@@ -12,10 +12,19 @@ from dotenv import load_dotenv
 REPO_ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(REPO_ROOT / ".env", override=False)
 
+DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MiB
+
 
 def _parse_cors_origins(raw: str) -> list[str]:
     """Parse a comma-separated CORS origin string into a clean list."""
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+def _resolve_repo_path(raw_path: str) -> Path:
+    path = Path(raw_path)
+    if not path.is_absolute():
+        path = (REPO_ROOT / path).resolve()
+    return path
 
 
 @dataclass(frozen=True)
@@ -32,17 +41,24 @@ class Settings:
     database_path: Path
     database_url: str
     cors_origins: tuple[str, ...]
+    encrypted_storage_dir: Path = REPO_ROOT / "storage" / "encrypted_documents"
+    max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES
 
 
 def load_settings() -> Settings:
     """Build settings from environment variables with safe local defaults."""
-    raw_db_path = os.getenv("VERITAS_DATABASE_PATH", "storage/database/veritas.db")
-    db_path = Path(raw_db_path)
-    if not db_path.is_absolute():
-        db_path = (REPO_ROOT / db_path).resolve()
-
+    db_path = _resolve_repo_path(
+        os.getenv("VERITAS_DATABASE_PATH", "storage/database/veritas.db")
+    )
     default_url = f"sqlite:///{db_path.as_posix()}"
     database_url = os.getenv("VERITAS_DATABASE_URL", default_url)
+
+    encrypted_storage_dir = _resolve_repo_path(
+        os.getenv("VERITAS_ENCRYPTED_STORAGE_DIR", "storage/encrypted_documents")
+    )
+    max_upload_bytes = int(
+        os.getenv("VERITAS_MAX_UPLOAD_BYTES", str(DEFAULT_MAX_UPLOAD_BYTES))
+    )
 
     cors_raw = os.getenv(
         "VERITAS_CORS_ORIGINS",
@@ -62,6 +78,8 @@ def load_settings() -> Settings:
         port=int(os.getenv("VERITAS_BACKEND_PORT", "8000")),
         database_path=db_path,
         database_url=database_url,
+        encrypted_storage_dir=encrypted_storage_dir,
+        max_upload_bytes=max_upload_bytes,
         cors_origins=tuple(_parse_cors_origins(cors_raw)),
     )
 

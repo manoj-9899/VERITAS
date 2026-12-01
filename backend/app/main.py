@@ -31,6 +31,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         version=settings.app_version,
         lifespan=lifespan,
     )
+    if custom_settings is not None:
+        application.dependency_overrides[get_settings] = lambda: custom_settings
 
     application.add_middleware(
         CORSMiddleware,

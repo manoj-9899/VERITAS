@@ -11,12 +11,12 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 1 (Implemented):** FastAPI backend foundation, SQLite/SQLAlchemy persistence (`storage/database/veritas.db`), environment configuration, health telemetry (`GET /api/system/health`), and React + Vite + Tailwind CSS security console.
 - **Milestone 2 (Implemented):** Real post-quantum & symmetric cryptographic engine (`crypto_engine/`) using `AES-256-GCM`, `HKDF-SHA256`, `SHA-256`, `ML-KEM-768`, and `ML-DSA-65`.
 - **Milestone 3, Prompt 1 (Implemented):** Recipient management REST API (`/api/recipients`), `ML-KEM-768` / `ML-DSA-65` public-key validation & fingerprinting, revocation enforcement, and SQLAlchemy `Recipient` + prepared `Document` models.
+- **Milestone 3, Prompt 2 (Implemented):** Single-ciphertext `AES-256-GCM` document upload & encryption, per-recipient `ML-KEM-768` key-envelope sealing, atomic local ciphertext storage (`storage/encrypted_documents/`), `/api/documents` REST endpoints, and downloadable per-recipient ZIP packages.
 - **Upcoming Milestones:**
-  1. Document upload, encryption & multi-recipient envelope distribution endpoints.
-  2. Per-session invisible PDF watermarking via PyMuPDF, OpenCV, and NumPy (`watermark_engine/`).
-  3. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
-  4. PySide6 recipient desktop application for local decryption & provenance signing (`desktop/`).
-  5. Forensic leak investigation & signature verification console.
+  1. Per-session invisible PDF watermarking via PyMuPDF, OpenCV, and NumPy (`watermark_engine/`).
+  2. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
+  3. PySide6 recipient desktop application for local decryption & provenance signing (`desktop/`).
+  4. Forensic leak investigation & signature verification console.
 
 ---
 
@@ -118,5 +118,6 @@ npm --prefix frontend run build
 - [System Architecture](docs/architecture.md)
 - [Cryptographic Design](docs/cryptographic_design.md)
 - [Recipient Management & Database Foundation](docs/recipient_management.md)
+- [Encrypted Document Distribution](docs/document_distribution.md)
 - [Threat Model & Limitations](docs/threat_model.md)
 - [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

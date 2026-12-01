@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.db.base import Base
 
 if TYPE_CHECKING:
+    from backend.app.models.distribution import DocumentDistribution
     from backend.app.models.document import Document
 
 
@@ -112,4 +113,7 @@ class Recipient(Base):
 
     created_documents: Mapped[list[Document]] = relationship(
         back_populates="created_by_recipient",
+    )
+    distributions: Mapped[list[DocumentDistribution]] = relationship(
+        back_populates="recipient",
     )

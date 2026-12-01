@@ -66,7 +66,7 @@ Implemented in `watermark_engine/payload.py`:
 
 ## 5. Measured Robustness & Visual Quality Results
 
-Measured on a 2-page synthetic Letter (`612 × 792 pt`) PDF fixture (`strength = 12.0`, `dpi = 150`, keyed HMAC-SHA256):
+Measured on a 2-page synthetic Letter (`612 × 792 pt`) PDF fixture (`strength = 12.0`, `dpi = 150`) configured with an optional keyed 128-bit HMAC-SHA256 authentication tag (the normal desktop decryption workflow intentionally uses **unkeyed** v2 payloads via `create_watermark_payload()` without `auth_key` so offline verification requires no shared secret):
 
 * **Visual Quality (Page 1):** `PSNR = 39.22 dB` (no visible alteration under normal viewing).
 

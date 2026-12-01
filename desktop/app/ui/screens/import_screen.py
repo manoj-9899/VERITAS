@@ -26,12 +26,13 @@ from desktop.app.decryptor import (
 from desktop.app.exceptions import DesktopError, DestinationExistsError
 from desktop.app.history import DecryptionHistoryStore
 from desktop.app.package_importer import ParsedVeritasPackage, inspect_and_load_package
+from desktop.app.provenance_outbox import ProvenanceOutboxStore
 from desktop.app.ui.widgets import create_card
 from desktop.app.vault import KeyVaultManager
 
 
 class DecryptionWorker(QObject):
-    """Runs decryption, watermarking, and extraction verification off the UI thread."""
+    """Runs decryption, watermarking, verification, and provenance signing off the UI thread."""
 
     stage_changed = Signal(str)
     succeeded = Signal(object)
@@ -42,10 +43,12 @@ class DecryptionWorker(QObject):
         self,
         package: ParsedVeritasPackage,
         vault_manager: KeyVaultManager,
+        outbox_store: ProvenanceOutboxStore | None = None,
     ) -> None:
         super().__init__()
         self._package = package
         self._vault_manager = vault_manager
+        self._outbox_store = outbox_store
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -56,6 +59,7 @@ class DecryptionWorker(QObject):
             result = decrypt_verified_package(
                 self._package,
                 self._vault_manager,
+                outbox_store=self._outbox_store,
                 cancel_check=lambda: self._cancelled,
                 stage_callback=self.stage_changed.emit,
             )
@@ -80,13 +84,17 @@ class ImportPackageScreen(QWidget):
         vault_manager: KeyVaultManager,
         history_store: DecryptionHistoryStore,
         parent: QWidget | None = None,
+        *,
+        outbox_store: ProvenanceOutboxStore | None = None,
     ) -> None:
         super().__init__(parent)
         self.vault_manager = vault_manager
         self.history_store = history_store
+        self.outbox_store = outbox_store or ProvenanceOutboxStore(self.vault_manager.config)
 
         self._parsed_package: ParsedVeritasPackage | None = None
         self._decrypted_result: DecryptedDocumentResult | None = None
+        self._last_provenance_event_id: str | None = None
         self._worker_thread: QThread | None = None
         self._worker: DecryptionWorker | None = None
         self._current_state = "No package selected"
@@ -150,6 +158,13 @@ class ImportPackageScreen(QWidget):
         self.integrity_label.setObjectName("MutedText")
         self.integrity_label.setWordWrap(True)
         meta_layout.addWidget(self.integrity_label)
+
+        self.provenance_label = QLabel(
+            "Decryption Provenance: Pending ML-DSA-65 signature"
+        )
+        self.provenance_label.setObjectName("MonoValue")
+        self.provenance_label.setWordWrap(True)
+        meta_layout.addWidget(self.provenance_label)
         layout.addWidget(self.meta_card)
 
         # 3. Inline Vault Unlock / Binding prompt
@@ -203,6 +218,12 @@ class ImportPackageScreen(QWidget):
         self.save_pdf_btn.setEnabled(False)
         btn_row.addWidget(self.save_pdf_btn)
 
+        self.export_provenance_btn = QPushButton("Export Signed Provenance JSON...")
+        self.export_provenance_btn.setObjectName("SecondaryButton")
+        self.export_provenance_btn.clicked.connect(self._handle_export_provenance)
+        self.export_provenance_btn.setEnabled(False)
+        btn_row.addWidget(self.export_provenance_btn)
+
         btn_row.addStretch()
         action_layout.addLayout(btn_row)
         layout.addWidget(action_card)
@@ -240,6 +261,7 @@ class ImportPackageScreen(QWidget):
         """Inspect and validate a distribution ZIP package into UI state."""
         self.clear_transient_plaintext()
         self._parsed_package = None
+        self._last_provenance_event_id = None
         self._set_state("Package validation")
         self.package_path_label.setText(str(zip_path))
 
@@ -270,6 +292,9 @@ class ImportPackageScreen(QWidget):
         )
         self.integrity_label.setText(
             "Verification Result: Ciphertext SHA-256 verified; awaiting local decryption & session watermarking"
+        )
+        self.provenance_label.setText(
+            "Decryption Provenance: Pending ML-DSA-65 signature"
         )
         self.feedback_frame.hide()
         self.refresh()
@@ -329,6 +354,9 @@ class ImportPackageScreen(QWidget):
         self.select_btn.setEnabled(not is_busy)
         self.cancel_btn.setVisible(is_busy)
         self.save_pdf_btn.setEnabled(self._decrypted_result is not None and not is_busy)
+        self.export_provenance_btn.setEnabled(
+            self._last_provenance_event_id is not None and not is_busy
+        )
 
     def _handle_select_package(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -356,12 +384,18 @@ class ImportPackageScreen(QWidget):
         if self._parsed_package is None:
             return
         self.clear_transient_plaintext()
+        self._last_provenance_event_id = None
         self._set_state("Recipient identity verification")
         self.watermark_details_label.setText("Session Watermark: Generating & embedding...")
+        self.provenance_label.setText("Decryption Provenance: Pending ML-DSA-65 signature")
         self.feedback_frame.hide()
 
         thread = QThread(self)
-        worker = DecryptionWorker(self._parsed_package, self.vault_manager)
+        worker = DecryptionWorker(
+            self._parsed_package,
+            self.vault_manager,
+            outbox_store=self.outbox_store,
+        )
         worker.moveToThread(thread)
 
         thread.started.connect(worker.run)
@@ -384,6 +418,7 @@ class ImportPackageScreen(QWidget):
 
     def _on_decryption_succeeded(self, result: DecryptedDocumentResult) -> None:
         self._decrypted_result = result
+        self._last_provenance_event_id = result.provenance_event_id
         self._set_state("Final watermarked document ready to save")
         self.watermark_details_label.setText(
             f"Session Watermark ID: {result.watermark_id_hex}\n"
@@ -395,19 +430,29 @@ class ImportPackageScreen(QWidget):
             f"Verification Result: PASSED (Original SHA-256 {result.original_sha256[:16]}... | "
             f"Watermarked SHA-256 {result.watermarked_sha256[:16]}...)"
         )
+        self.provenance_label.setText(
+            f"Signed Provenance Event ID: {result.provenance_event_id}\n"
+            f"ML-DSA-65 Signing Fingerprint: {result.signing_key_fingerprint[:16]}...  |  "
+            f"Outbox Status: PENDING_UPLOAD"
+        )
         self._show_feedback(
-            "Decryption, AEAD/SHA-256 integrity, session watermarking, and watermark extraction verification "
-            "all succeeded. Click 'Save Watermarked PDF...' to write the watermarked file locally."
+            "Decryption, AEAD/SHA-256 integrity, session watermarking, watermark verification, "
+            "and ML-DSA-65 provenance signing & outbox persistence all succeeded. "
+            "Click 'Save Watermarked PDF...' or 'Export Signed Provenance JSON...'."
         )
         self.save_pdf_btn.setEnabled(True)
+        self.export_provenance_btn.setEnabled(True)
+        self.decryption_recorded.emit()
 
     def _on_decryption_failed(self, error_message: str) -> None:
         self.clear_transient_plaintext()
+        self._last_provenance_event_id = None
         self._set_state("Decryption failed")
         self.watermark_details_label.setText("Session Watermark: Failed / Discarded")
         self.integrity_label.setText(
             "Verification Result: FAILED (unwatermarked or unverified output discarded)"
         )
+        self.provenance_label.setText("Decryption Provenance: Failed / Not recorded")
         self._show_feedback(error_message, is_error=True)
 
     def _on_worker_finished(self) -> None:
@@ -471,5 +516,44 @@ class ImportPackageScreen(QWidget):
             self._show_feedback(f"Verified watermarked PDF saved atomically to: {saved}")
         except DestinationExistsError as exc:
             self._show_feedback(str(exc), is_error=True)
+        except DesktopError as exc:
+            self._show_feedback(str(exc), is_error=True)
+
+    def _handle_export_provenance(self) -> None:
+        if not self._last_provenance_event_id:
+            return
+        default_name = f"veritas_provenance_{self._last_provenance_event_id}.json"
+        chosen_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Signed Decryption Provenance JSON",
+            str(Path.home() / default_name),
+            "JSON Files (*.json)",
+        )
+        if not chosen_path:
+            return
+
+        target = Path(chosen_path)
+        allow_overwrite = False
+        if target.exists():
+            answer = QMessageBox.question(
+                self,
+                "Confirm Overwrite",
+                f"The file '{target.name}' already exists. Do you want to overwrite it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            allow_overwrite = True
+
+        try:
+            exported = self.outbox_store.export_signed_record(
+                self._last_provenance_event_id,
+                target,
+                allow_overwrite=allow_overwrite,
+            )
+            self._show_feedback(
+                f"Signed ML-DSA-65 provenance JSON exported to: {exported}"
+            )
         except DesktopError as exc:
             self._show_feedback(str(exc), is_error=True)

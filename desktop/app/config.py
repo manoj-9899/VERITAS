@@ -13,6 +13,7 @@ DEFAULT_DIR_NAME = "veritas-desktop"
 VAULT_FILENAME = "identity_vault.json"
 BINDING_FILENAME = "identity_binding.json"
 HISTORY_FILENAME = "decryption_history.json"
+OUTBOX_DIRNAME = "provenance_outbox"
 
 
 def default_linux_data_dir() -> Path:
@@ -50,9 +51,24 @@ class DesktopConfig:
     def history_path(self) -> Path:
         return self.resolved_data_dir / HISTORY_FILENAME
 
+    @property
+    def outbox_dir(self) -> Path:
+        return self.resolved_data_dir / OUTBOX_DIRNAME
+
     def ensure_secure_data_dir(self) -> Path:
         """Create the local vault directory with owner-only permissions (0700)."""
         target = self.resolved_data_dir
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(target, 0o700)
+        except OSError:
+            pass
+        return target
+
+    def ensure_secure_outbox_dir(self) -> Path:
+        """Create the local provenance outbox directory with 0700 permissions."""
+        self.ensure_secure_data_dir()
+        target = self.outbox_dir
         target.mkdir(parents=True, exist_ok=True)
         try:
             os.chmod(target, 0o700)

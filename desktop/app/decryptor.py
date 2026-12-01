@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -17,12 +16,25 @@ from desktop.app.exceptions import (
     DestinationExistsError,
     IntegrityVerificationError,
     PackageSaveError,
+    ProvenanceError,
+    ProvenanceOutboxError,
+    ProvenanceSigningError,
     RecipientIdentityMismatchError,
     UnsupportedDocumentTypeError,
     WatermarkVerificationError,
 )
 from desktop.app.package_importer import ParsedVeritasPackage
+from desktop.app.provenance_outbox import ProvenanceOutboxStore
 from desktop.app.vault import KeyVaultManager
+from shared.provenance import (
+    PROVENANCE_SCHEMA_VERSION,
+    ProvenanceValidationError,
+    SignedProvenanceRecord,
+    WATERMARK_ALGORITHM_ID,
+    build_provenance_event,
+    normalize_utc_timestamp,
+    sign_provenance_event,
+)
 from watermark_engine import (
     WatermarkError,
     create_watermark_payload,
@@ -55,12 +67,18 @@ class DecryptedDocumentResult:
     watermark_bit_agreement: float
     verified_at: str
     watermarked_bytes: bytes = field(repr=False)
+    session_id: str = ""
+    provenance_event_id: str = ""
+    signing_key_fingerprint: str = ""
+    provenance_status: str = ""
+    signed_provenance: SignedProvenanceRecord | None = field(default=None, repr=False)
 
     def __repr__(self) -> str:
         return (
             f"DecryptedDocumentResult(document_id={self.document_id!r}, "
             f"watermark_id_hex={self.watermark_id_hex!r}, "
-            f"watermark_status={self.watermark_status!r})"
+            f"watermark_status={self.watermark_status!r}, "
+            f"provenance_event_id={self.provenance_event_id!r})"
         )
 
 
@@ -80,10 +98,11 @@ def decrypt_verified_package(
     package: ParsedVeritasPackage,
     vault_manager: KeyVaultManager,
     *,
+    outbox_store: ProvenanceOutboxStore | None = None,
     cancel_check: Callable[[], bool] | None = None,
     stage_callback: Callable[[str], None] | None = None,
 ) -> DecryptedDocumentResult:
-    """Decrypt package in memory, verify integrity, embed unique watermark, and verify extraction."""
+    """Decrypt package in memory, embed & verify watermark, sign provenance, and persist to outbox."""
     if stage_callback:
         stage_callback("Recipient identity verification")
 
@@ -202,6 +221,59 @@ def decrypt_verified_package(
             raise DecryptionCancelledError("Decryption cancelled by user.")
 
         watermarked_sha256 = hash_document_bytes(watermarked_bytes)
+        verified_at = normalize_utc_timestamp()
+        session_id = str(uuid.uuid4())
+        event_id = str(uuid.uuid4())
+
+        if stage_callback:
+            stage_callback("Provenance signing")
+
+        try:
+            provenance_event = build_provenance_event(
+                event_id=event_id,
+                document_id=package.document_id,
+                recipient_id=bound_recipient_id,
+                session_id=session_id,
+                watermark_id=wm_payload.watermark_id_hex,
+                original_sha256=actual_sha256,
+                watermarked_sha256=watermarked_sha256,
+                key_fingerprint=unlocked.metadata.dsa_key_fingerprint,
+                event_timestamp=verified_at,
+                watermark_version=wm_payload.version,
+                encryption_algorithm=package.document_bundle.algorithm,
+                kem_algorithm=package.envelope.kem_algorithm,
+                kdf_algorithm=package.envelope.hkdf_algorithm,
+                signature_algorithm=unlocked.metadata.dsa_algorithm,
+                watermark_algorithm=WATERMARK_ALGORITHM_ID,
+            )
+            signed_record = sign_provenance_event(
+                provenance_event,
+                dsa_secret_key=unlocked.dsa_keypair.secret_key,
+                dsa_public_key=unlocked.metadata.dsa_public_key,
+            )
+        except (ProvenanceValidationError, CryptoError) as exc:
+            raise ProvenanceSigningError(
+                f"Failed to create or verify ML-DSA-65 decryption provenance record: {exc}"
+            ) from exc
+
+        if cancel_check and cancel_check():
+            raise DecryptionCancelledError("Decryption cancelled by user.")
+
+        if stage_callback:
+            stage_callback("Provenance outbox persistence")
+
+        target_outbox = outbox_store or ProvenanceOutboxStore(vault_manager.config)
+        try:
+            outbox_item = target_outbox.save_signed_record(
+                signed_record,
+                dsa_public_key=unlocked.metadata.dsa_public_key,
+            )
+        except ProvenanceError:
+            raise
+        except OSError as exc:
+            raise ProvenanceOutboxError(
+                f"Failed to persist signed provenance event to local outbox: {exc}"
+            ) from exc
 
         result = DecryptedDocumentResult(
             document_id=package.document_id,
@@ -218,8 +290,13 @@ def decrypt_verified_package(
             watermark_status=extraction.status,
             watermark_confidence=extraction.confidence,
             watermark_bit_agreement=extraction.bit_agreement_ratio,
-            verified_at=datetime.now(timezone.utc).isoformat(),
+            verified_at=verified_at,
             watermarked_bytes=watermarked_bytes,
+            session_id=session_id,
+            provenance_event_id=outbox_item.event_id,
+            signing_key_fingerprint=unlocked.metadata.dsa_key_fingerprint,
+            provenance_status="SIGNED_OUTBOX",
+            signed_provenance=signed_record,
         )
         watermarked_bytes = None
         return result
@@ -243,6 +320,15 @@ def save_verified_pdf(
     if result.watermark_status != "EXTRACTED" or not result.watermark_id_hex:
         raise WatermarkVerificationError(
             "Refusing to save document without verified forensic watermark."
+        )
+    if (
+        result.provenance_status != "SIGNED_OUTBOX"
+        or result.signed_provenance is None
+        or not result.provenance_event_id
+        or result.signed_provenance.event.schema_version != PROVENANCE_SCHEMA_VERSION
+    ):
+        raise ProvenanceSigningError(
+            "Refusing to save document without verified ML-DSA-65 provenance outbox record."
         )
 
     pdf_bytes = result.watermarked_bytes

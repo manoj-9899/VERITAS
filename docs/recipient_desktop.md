@@ -9,10 +9,11 @@ This document describes the architecture, key-generation workflow, encrypted vau
 Built with **PySide6** using a dark navy cybersecurity layout matching the VERITAS web console:
 
 * `desktop/main.py` — Entry point (`python -m desktop.main`) initializing `QApplication`, applying the dark theme, and wiring auto-lock on `aboutToQuit`.
-* `desktop/app/config.py` — Resolves the per-user Linux XDG data directory outside the repository (`identity_vault.json`, `identity_binding.json`, `decryption_history.json`).
+* `desktop/app/config.py` — Resolves the per-user Linux XDG data directory outside the repository (`identity_vault.json`, `identity_binding.json`, `decryption_history.json`, `provenance_outbox/`).
 * `desktop/app/vault.py` — `KeyVaultManager` handling `ML-KEM-768` / `ML-DSA-65` key generation via `crypto_engine`, Argon2id + HKDF-SHA256 + AES-256-GCM sealing/unsealing, `ML-DSA-65`-signed backend recipient UUID binding, lock/unlock lifecycle, protected identity reset, and public identity export.
 * `desktop/app/package_importer.py` — Bounded ZIP validation (ZIP bomb protection, path traversal & symlink checks, duplicate/missing file checks, manifest & envelope schema verification).
-* `desktop/app/decryptor.py` — Recipient identity verification, `ML-KEM-768` DEK recovery, `AES-256-GCM` decryption, SHA-256 verification, PDF validation, mandatory session watermarking (`embed_watermark_bytes` + `extract_watermark_bytes` verification), and atomic local watermarked PDF saving (`0600`).
+* `desktop/app/decryptor.py` — Recipient identity verification, `ML-KEM-768` DEK recovery, `AES-256-GCM` decryption, SHA-256 verification, PDF validation, mandatory session watermarking (`embed_watermark_bytes` + `extract_watermark_bytes` verification), `ML-DSA-65` `DECRYPTION_PROVENANCE` signing (`shared/provenance.py`), outbox persistence, and atomic local watermarked PDF saving (`0600`).
+* `desktop/app/provenance_outbox.py` — Atomic `0600` local outbox (`provenance_outbox/{event_id}.provenance.json`) persisting signed provenance records offline with duplicate/conflict checks and portable JSON export.
 * `desktop/app/history.py` — Metadata-only local decryption history (`decryption_history.json`) recording `document_id`, `recipient_id`, `watermark_id`, `watermark_version`, `original_sha256`, `watermarked_sha256`, `watermark_status`, and `saved_path`.
 * `desktop/app/ui/main_window.py` — `VeritasDesktopWindow` with 6 navigation views (`Overview`, `My Cryptographic Keys`, `Import Document Package`, `Decrypted Documents`, `Verify Watermark`, `Settings`), live vault status badge, and `closeEvent` auto-lock.
 * `desktop/app/ui/screens/` — Modular screen implementations (`overview_screen.py`, `keys_screen.py`, `import_screen.py`, `decrypted_screen.py`, `verify_watermark_screen.py`, `settings_screen.py`).
@@ -118,14 +119,16 @@ Because the backend assigns its own `Recipient.id` UUID during registration (`PO
 4. **DEK Unwrap (`AES-256-GCM`):** Unwrap the DEK while authenticating `canonical_serialize(authenticated_metadata)`.
 5. **Document Decryption (`AES-256-GCM`):** Decrypt `encrypted_document.bin` in memory on a background `QThread` worker using `nonce_b64` and `canonical_serialize(aad_metadata)`.
 6. **Original Plaintext Verification:** Verify `SHA-256(plaintext) == plaintext_sha256`, `len(plaintext) == file_size_bytes`, and `%PDF-` header magic bytes.
-7. **Session Watermark Generation:** Generate a fresh 128-bit CSPRNG `v2` session watermark payload (`create_watermark_payload()`), containing zero PII and never reusing an earlier session's ID. *(Note: no shared HMAC key is embedded across recipients; cryptographic identity binding comes from the upcoming `ML-DSA-65` provenance signing milestone.)*
+7. **Session Watermark Generation:** Generate a fresh 128-bit CSPRNG `v2` session watermark payload (`create_watermark_payload()`), containing zero PII and never reusing an earlier session's ID. *(Note: no shared HMAC key is embedded across recipients; cryptographic attribution is provided by the recipient's `ML-DSA-65` decryption provenance signature.)*
 8. **In-Memory Watermark Embedding:** Embed the session watermark into the decrypted PDF in memory (`embed_watermark_bytes`) and immediately release the unwatermarked `plaintext` reference.
 9. **Watermark Extraction & ID Verification:** Extract the watermark from the newly watermarked PDF bytes (`extract_watermark_bytes`) and verify `status == "EXTRACTED"`, `watermark_id_hex == generated_id`, and matching format version.
-10. **Save Gate:** Only after extraction verification succeeds can the user save the **watermarked** PDF. There is no normal application path to save an unwatermarked PDF.
+10. **ML-DSA-65 Provenance Signing & Local Verification:** Build a canonical `DECRYPTION_PROVENANCE` event binding `document_id`, `recipient_id`, `session_id`, `watermark_id`, `original_sha256`, `watermarked_sha256`, algorithms, and UTC timestamp (`shared/provenance.py`), sign with the vault's unlocked `ML-DSA-65` secret key (`domain = "VERITAS-DECRYPTION-PROVENANCE-v1"`), and verify locally against `dsa_public_key`.
+11. **Outbox Persistence:** Save the signed provenance record atomically (`0600`) to `$XDG_DATA_HOME/veritas-desktop/provenance_outbox/{event_id}.provenance.json` (`PENDING_UPLOAD`). See [docs/decryption_provenance.md](decryption_provenance.md).
+12. **Save Gate:** Only after watermark verification, provenance signing, and outbox persistence all succeed can `save_verified_pdf` save the **watermarked** PDF. Users can also export the signed provenance JSON for offline submission to `POST /api/provenance`.
 
 > **Watermark Extraction vs. Cryptographic Attribution:**
 > * **Local Watermark Verification (`Verify Watermark` screen)** extracts a `watermark_id` and reports reliability/HMAC status, distinguishing `EXTRACTED`, `NOT_FOUND`, `CORRUPTED`, `AUTH_FAILED`, and `UNSUPPORTED_VERSION`.
-> * Extracting a watermark **does not prove recipient identity**; cryptographic attribution requires linking that `watermark_id` to an `ML-DSA-65`-signed decryption provenance record on the replicated audit ledger (upcoming milestones).
+> * Extracting a watermark alone **does not prove recipient identity**; cryptographic attribution links that `watermark_id` to the recipient's verified `ML-DSA-65`-signed `DECRYPTION_PROVENANCE` record (`pending_ledger` in backend SQLite until anchored in the 4-node audit ledger).
 
 ### 6.4 Safe Local PDF Saving & Metadata History
 * Verified **watermarked** PDF bytes are held transiently in memory until the user chooses a `.pdf` destination via save dialog (with explicit overwrite confirmation if the file already exists).

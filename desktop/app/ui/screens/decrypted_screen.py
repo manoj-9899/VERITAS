@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from desktop.app.exceptions import DesktopError
 from desktop.app.history import DecryptionHistoryStore
+from desktop.app.provenance_outbox import OutboxProvenanceItem, ProvenanceOutboxStore
 from desktop.app.ui.widgets import create_card
 
 
@@ -25,9 +31,12 @@ class DecryptedDocumentsScreen(QWidget):
         self,
         history_store: DecryptionHistoryStore,
         parent: QWidget | None = None,
+        *,
+        outbox_store: ProvenanceOutboxStore | None = None,
     ) -> None:
         super().__init__(parent)
         self.history_store = history_store
+        self.outbox_store = outbox_store or ProvenanceOutboxStore(history_store.config)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -64,6 +73,12 @@ class DecryptedDocumentsScreen(QWidget):
             "Verified with AES-256-GCM authentication, SHA-256 integrity, and session watermark round-trip checks.",
         )
         layout.addWidget(self.list_card)
+
+        self.outbox_card, self.outbox_layout = create_card(
+            "Signed Decryption Provenance Outbox",
+            "Offline ML-DSA-65 signed provenance events stored with 0600 permissions for backend submission.",
+        )
+        layout.addWidget(self.outbox_card)
         layout.addStretch()
         self.refresh()
 
@@ -86,6 +101,7 @@ class DecryptedDocumentsScreen(QWidget):
             empty_lbl.setObjectName("MutedText")
             empty_lbl.setWordWrap(True)
             self.list_layout.addWidget(empty_lbl)
+            self._refresh_outbox()
             return
 
         for entry in entries:
@@ -109,6 +125,95 @@ class DecryptedDocumentsScreen(QWidget):
             details.setWordWrap(True)
             row_layout.addWidget(details)
             self.list_layout.addWidget(row)
+
+        self._refresh_outbox()
+
+    def _refresh_outbox(self) -> None:
+        while self.outbox_layout.count() > 2:
+            item = self.outbox_layout.takeAt(2)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        try:
+            outbox_items = self.outbox_store.list_items()
+        except DesktopError as exc:
+            err_lbl = QLabel(f"Outbox validation warning: {exc}")
+            err_lbl.setStyleSheet("color: #fda4af; font-size: 12px;")
+            err_lbl.setWordWrap(True)
+            self.outbox_layout.addWidget(err_lbl)
+            return
+
+        if not outbox_items:
+            empty_lbl = QLabel("No signed provenance events in local outbox yet.")
+            empty_lbl.setObjectName("MutedText")
+            empty_lbl.setWordWrap(True)
+            self.outbox_layout.addWidget(empty_lbl)
+            return
+
+        for out_item in outbox_items:
+            row = QFrame()
+            row.setObjectName("SubCard")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(12, 10, 12, 10)
+            row_layout.setSpacing(10)
+
+            ev = out_item.signed_record.event
+            info = QLabel(
+                f"Event ID: {ev.event_id}  |  Status: {out_item.sync_status}\n"
+                f"Document ID: {ev.document_id}  |  Watermark ID: {ev.watermark_id}\n"
+                f"Signing Key Fingerprint ({ev.signature_algorithm}): {ev.key_fingerprint[:24]}...\n"
+                f"Timestamp: {ev.event_timestamp}"
+            )
+            info.setObjectName("MonoValue")
+            info.setWordWrap(True)
+            row_layout.addWidget(info, stretch=1)
+
+            export_btn = QPushButton("Export JSON...")
+            export_btn.setObjectName("SecondaryButton")
+            export_btn.clicked.connect(
+                lambda _checked=False, item=out_item: self._handle_export_outbox_item(item)
+            )
+            row_layout.addWidget(export_btn)
+            self.outbox_layout.addWidget(row)
+
+    def _handle_export_outbox_item(self, item: OutboxProvenanceItem) -> None:
+        default_name = f"veritas_provenance_{item.event_id}.json"
+        chosen_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Signed Provenance Event JSON",
+            str(Path.home() / default_name),
+            "JSON Files (*.json)",
+        )
+        if not chosen_path:
+            return
+        target = Path(chosen_path)
+        allow_overwrite = False
+        if target.exists():
+            answer = QMessageBox.question(
+                self,
+                "Confirm Overwrite",
+                f"The file '{target.name}' already exists. Do you want to overwrite it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            allow_overwrite = True
+
+        try:
+            exported = self.outbox_store.export_signed_record(
+                item.event_id,
+                target,
+                allow_overwrite=allow_overwrite,
+            )
+            QMessageBox.information(
+                self,
+                "Provenance Exported",
+                f"Signed provenance JSON exported cleanly to:\n{exported}",
+            )
+        except DesktopError as exc:
+            QMessageBox.warning(self, "Export Failed", str(exc))
 
     def _handle_clear(self) -> None:
         self.history_store.clear()

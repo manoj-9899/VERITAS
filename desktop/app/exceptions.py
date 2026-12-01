@@ -63,3 +63,15 @@ class DecryptionCancelledError(PackageError):
 
 class WatermarkVerificationError(PackageError):
     """Raised when session watermark embedding, extraction, or ID verification fails."""
+
+
+class ProvenanceError(DesktopError):
+    """Base exception for decryption provenance signing and outbox persistence."""
+
+
+class ProvenanceSigningError(ProvenanceError):
+    """Raised when provenance construction, ML-DSA-65 signing, or local verification fails."""
+
+
+class ProvenanceOutboxError(ProvenanceError):
+    """Raised when local provenance outbox storage, export, or validation fails."""

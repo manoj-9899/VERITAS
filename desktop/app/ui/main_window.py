@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from desktop.app.config import DesktopConfig
 from desktop.app.history import DecryptionHistoryStore
+from desktop.app.provenance_outbox import ProvenanceOutboxStore
 from desktop.app.ui.screens.decrypted_screen import DecryptedDocumentsScreen
 from desktop.app.ui.screens.import_screen import ImportPackageScreen
 from desktop.app.ui.screens.keys_screen import KeysScreen
@@ -128,13 +129,18 @@ class VeritasDesktopWindow(QMainWindow):
 
         # Screens
         self.history_store = DecryptionHistoryStore(self.vault_manager.config)
+        self.outbox_store = ProvenanceOutboxStore(self.vault_manager.config)
         self.overview_screen = OverviewScreen(self.vault_manager)
         self.keys_screen = KeysScreen(self.vault_manager)
         self.import_screen = ImportPackageScreen(
             self.vault_manager,
             self.history_store,
+            outbox_store=self.outbox_store,
         )
-        self.decrypted_screen = DecryptedDocumentsScreen(self.history_store)
+        self.decrypted_screen = DecryptedDocumentsScreen(
+            self.history_store,
+            outbox_store=self.outbox_store,
+        )
         self.verify_screen = VerifyWatermarkScreen()
         self.settings_screen = SettingsScreen(self.vault_manager)
 

@@ -6,17 +6,15 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 
 ---
 
-## Core Capabilities (Planned)
+## Core Capabilities
 
-1. **AES-256-GCM Document Encryption:** Documents are encrypted once with a random 256-bit Content Encryption Key (CEK). Plaintext documents are never stored on the backend.
-2. **Post-Quantum Key Encapsulation & Signatures:** Uses **ML-KEM-768** (FIPS 203) for wrapping recipient key envelopes and **ML-DSA-65** (FIPS 204) for recipient provenance signatures and validator endorsements.
-3. **Individual Recipient Key Envelopes:** Each authorized recipient receives an independent ML-KEM-768 wrapped key envelope; recipient private keys remain strictly on the recipient's local machine.
-4. **Desktop Decryption Client:** A **PySide6** desktop app performs local key decapsulation, in-memory PDF decryption, session watermarking, and provenance signing.
-5. **Per-Session Invisible Forensic Watermarks:** Every decryption session embeds a unique invisible watermark into rendered PDF pages using **PyMuPDF**, **OpenCV**, and **NumPy**.
-6. **Recipient-Signed Provenance:** Before or upon viewing, the desktop client signs a canonical decryption record (`document_id`, `recipient_id`, `session_id`, `watermark_id`, timestamp) with the recipient's ML-DSA-65 key.
-7. **Replicated Local Audit Ledger (3-of-4 Quorum):** Four local validator nodes maintain hash-chained SQLite logs and attach independent ML-DSA-65 endorsements, requiring at least **3 of 4** valid validator signatures.
-8. **Forensic Leak Investigation:** Suspected leaked PDFs or page images are analyzed to extract the watermark, look up the session in the replicated ledger, and cryptographically verify both validator quorum and recipient signatures.
-9. **100% Offline Runtime Operation:** Operates entirely on localhost / local LAN (and supports offline `.veritas` bundle transfer) with zero cloud services or public blockchains.
+- **Milestone 1 (Implemented):** FastAPI backend foundation, SQLite/SQLAlchemy persistence (`storage/database/veritas.db`), environment configuration, health telemetry (`GET /api/system/health`), and React + Vite + Tailwind CSS security console.
+- **Upcoming Milestones:**
+  1. AES-256-GCM document encryption & ML-KEM-768 recipient key envelopes (`crypto_engine/`).
+  2. Per-session invisible PDF watermarking via PyMuPDF, OpenCV, and NumPy (`watermark_engine/`).
+  3. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
+  4. PySide6 recipient desktop application for local decryption & provenance signing (`desktop/`).
+  5. Forensic leak investigation & signature verification console.
 
 ---
 
@@ -24,12 +22,11 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 
 | Layer | Technology |
 | --- | --- |
-| Web Admin & Investigation UI | React, Vite, JavaScript, Tailwind CSS |
-| Backend API & Persistence | Python, FastAPI, SQLite, SQLAlchemy |
-| Recipient Desktop Client | Python, PySide6 |
-| Cryptography | `cryptography` (AES-256-GCM, HKDF, SHA-256, Scrypt), `liboqs` / `liboqs-python` (ML-KEM-768, ML-DSA-65) |
-| PDF & Watermarking | PyMuPDF (`fitz`), OpenCV (`cv2`), NumPy |
-| Audit Ledger | 4 local validator processes with SQLite + ML-DSA-65 quorum |
+| Web Admin & Investigation UI | React, Vite, JavaScript, Tailwind CSS, React Router, Axios, Lucide React |
+| Backend API & Persistence | Python 3.12, FastAPI, SQLite, SQLAlchemy |
+| Recipient Desktop Client *(Planned)* | Python, PySide6 |
+| Cryptography *(Planned)* | `cryptography` (AES-256-GCM, HKDF, SHA-256, Scrypt), `liboqs` / `liboqs-python` (ML-KEM-768, ML-DSA-65) |
+| PDF & Watermarking *(Planned)* | PyMuPDF (`pymupdf`), OpenCV (`opencv-python-headless`), NumPy |
 | Testing | Pytest, HTTPX |
 
 ---
@@ -38,31 +35,85 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 
 ```text
 VERITAS/
-├── frontend/          # React + Vite + Tailwind CSS Admin & Investigation Console
-├── backend/           # FastAPI distribution API, SQLAlchemy models, investigation API
-├── desktop/           # PySide6 recipient decryption & viewing client
-├── crypto_engine/     # AES-256-GCM, HKDF, SHA-256, ML-KEM-768, ML-DSA-65 wrappers
-├── watermark_engine/  # Frequency-domain invisible PDF watermark embedder & extractor
-├── ledger/            # 4-node local validator service & 3-of-4 quorum coordinator
-├── shared/            # Shared schemas, bundle formats, canonical JSON helpers
-├── tests/             # Unit, integration, crypto, watermark, and ledger tests
-├── scripts/           # Local startup, validator provisioning, and demo scripts
-├── docs/              # Architecture, crypto design, threat model, roadmap
-└── storage/           # Runtime-only SQLite DBs & encrypted bundles (gitignored)
+├── backend/            # FastAPI app, SQLAlchemy models, Pydantic schemas, routes
+├── frontend/           # React + Vite + Tailwind CSS security console
+├── desktop/            # Planned: PySide6 recipient decryption client
+├── crypto_engine/      # Planned: AES-256-GCM, HKDF, ML-KEM-768, ML-DSA-65
+├── watermark_engine/   # Planned: Invisible PDF watermark embedder & extractor
+├── ledger/             # Planned: 4-node validator service & 3-of-4 quorum
+├── shared/             # Planned: Shared schemas & canonical JSON helpers
+├── scripts/            # Local startup scripts (start_backend.sh, start_frontend.sh)
+├── tests/              # Pytest + HTTPX tests
+├── docs/               # Architecture, crypto design, threat model, roadmap
+├── storage/            # Runtime SQLite DBs & local storage (gitignored)
+├── .env.example        # Safe default backend environment variables
+└── .gitignore          # Excludes .venv, node_modules, DBs, keys, PDFs, secrets
+```
+
+---
+
+## Getting Started (Offline Local Development)
+
+All commands below assume you are in the repository root (`/home/manoj/Projects/VERITAS`).
+
+### 1. Environment Configuration (Optional Overrides)
+
+Default settings work out of the box. To customize ports or paths locally:
+
+```bash
+cp .env.example .env
+cp frontend/.env.example frontend/.env
+```
+
+### 2. Install Missing Dependencies
+
+Python packages are already installed inside `.venv/`. For the frontend, install Node dependencies inside `frontend/`:
+
+```bash
+npm --prefix frontend install
+```
+
+### 3. Start the Backend (Terminal 1)
+
+```bash
+./scripts/start_backend.sh
+# or:
+.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Verify health endpoint:
+
+```bash
+curl http://127.0.0.1:8000/api/system/health
+```
+
+### 4. Start the Frontend (Terminal 2)
+
+```bash
+./scripts/start_frontend.sh
+# or:
+npm --prefix frontend run dev
+```
+
+### 5. Local URLs
+
+- **Frontend Security Console:** `http://127.0.0.1:5173`
+- **Backend API Root:** `http://127.0.0.1:8000`
+- **Backend Health Endpoint:** `http://127.0.0.1:8000/api/system/health`
+- **Interactive FastAPI Docs:** `http://127.0.0.1:8000/docs`
+
+### 6. Run Tests & Production Build Check
+
+```bash
+.venv/bin/pytest -v
+npm --prefix frontend run build
 ```
 
 ---
 
 ## Documentation
 
-- [System Architecture](docs/architecture.md) — Component responsibilities, communication flows, offline modes, and design trade-offs.
-- [Cryptographic Design](docs/cryptographic_design.md) — Algorithms, key hierarchy, envelope math, signature schemas, and safety rules.
-- [Threat Model & Limitations](docs/threat_model.md) — Assets, trust boundaries, attack vectors, mitigations, and honest prototype limitations.
-- [8-Week Implementation Roadmap](docs/implementation_roadmap.md) — Phased milestone plan with deliverables and verification checks.
-
----
-
-## Current Project Status
-
-- **Phase:** Milestone 0 — Environment Inspection, Architecture, Repository Setup & Documentation.
-- **Next Step:** Install required Python/Node dependencies (including `cmake` + `ninja-build` for `liboqs`) inside isolated project environments and begin Milestone 1 (`shared/` and `crypto_engine/`).
+- [System Architecture](docs/architecture.md)
+- [Cryptographic Design](docs/cryptographic_design.md)
+- [Threat Model & Limitations](docs/threat_model.md)
+- [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

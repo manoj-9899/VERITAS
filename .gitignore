@@ -43,6 +43,9 @@ pnpm-debug.log*
 *.pem
 *.p12
 *.pfx
+*.p8
+*.jks
+*.crt
 *.keystore
 *.sk
 *.priv
@@ -51,19 +54,24 @@ secrets/
 keys/
 keystores/
 validator_keys/
+credentials*
 .env
 .env.*
 !.env.example
 
-# --- Runtime storage & generated/sensitive documents ---
+# --- Runtime storage, generated reports & sensitive documents ---
 storage/*
 !storage/.gitkeep
 *.veritas
 *.enc
 *.pdf
 !docs/**/*.pdf
+reports/
+*.report.json
+*.report.pdf
 tmp/
 temp/
+*.tmp
 *.log
 
 # --- Sensitive test outputs & local scratch ---

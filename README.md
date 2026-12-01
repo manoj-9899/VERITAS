@@ -14,10 +14,11 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 3, Prompt 2 (Implemented):** Single-ciphertext `AES-256-GCM` document upload & encryption, per-recipient `ML-KEM-768` key-envelope sealing, atomic local ciphertext storage (`storage/encrypted_documents/`), `/api/documents` REST endpoints, and downloadable per-recipient ZIP packages.
 - **Milestone 4, Prompt 1 (Implemented):** PySide6 Recipient Desktop Application (`desktop/`) with offline `ML-KEM-768` + `ML-DSA-65` key generation, `Argon2id` + `AES-256-GCM` local encrypted key vault, lock/auto-lock lifecycle, and public identity JSON export.
 - **Milestone 4, Prompt 2 (Implemented):** Recipient distribution ZIP package import & validation (ZIP bomb/path-traversal protection), `ML-DSA-65`-signed Recipient UUID binding, background `QThread` local decryption (`ML-KEM-768` + `HKDF-SHA256` + `AES-256-GCM` + `SHA-256`), atomic verified `.pdf` saving, and metadata-only decryption history.
+- **Milestone 5, Prompt 1 (Implemented):** Standalone forensic PDF watermarking engine (`watermark_engine/`) using `128-bit` CSPRNG session payloads + optional `HMAC-SHA256` + `CRC-32`, `Hamming(7,4)` interleaved ECC, and vectorized `8x8` mid-band 2D DCT embedding/extraction via `pymupdf`, `opencv-python-headless`, and `numpy`.
 - **Upcoming Milestones:**
-  1. Per-session invisible PDF watermarking via PyMuPDF, OpenCV, and NumPy (`watermark_engine/`).
+  1. Integration of watermarking and `ML-DSA-65` provenance signing into desktop decryption.
   2. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
-  3. Decryption provenance signing and forensic leak investigation console.
+  3. Forensic leak investigation console.
 
 ---
 
@@ -29,7 +30,7 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 | Backend API & Persistence | Python 3.12, FastAPI, SQLite, SQLAlchemy |
 | Recipient Desktop Client | Python 3.12, PySide6, Argon2id (`argon2-cffi`), `crypto_engine` |
 | Cryptography *(Planned)* | `cryptography` (AES-256-GCM, HKDF, SHA-256, Scrypt), `liboqs` / `liboqs-python` (ML-KEM-768, ML-DSA-65) |
-| PDF & Watermarking *(Planned)* | PyMuPDF (`pymupdf`), OpenCV (`opencv-python-headless`), NumPy |
+| PDF & Watermarking | PyMuPDF (`pymupdf`), OpenCV (`opencv-python-headless`), NumPy |
 | Testing | Pytest, HTTPX |
 
 ---
@@ -129,5 +130,6 @@ npm --prefix frontend run build
 - [Recipient Management & Database Foundation](docs/recipient_management.md)
 - [Encrypted Document Distribution](docs/document_distribution.md)
 - [Recipient Desktop & Secure Key Vault](docs/recipient_desktop.md)
+- [Forensic PDF Watermarking Engine](docs/forensic_watermarking.md)
 - [Threat Model & Limitations](docs/threat_model.md)
 - [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

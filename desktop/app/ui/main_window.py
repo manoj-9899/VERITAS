@@ -22,6 +22,7 @@ from desktop.app.ui.screens.import_screen import ImportPackageScreen
 from desktop.app.ui.screens.keys_screen import KeysScreen
 from desktop.app.ui.screens.overview_screen import OverviewScreen
 from desktop.app.ui.screens.settings_screen import SettingsScreen
+from desktop.app.ui.screens.verify_watermark_screen import VerifyWatermarkScreen
 from desktop.app.vault import KeyVaultManager
 
 
@@ -67,6 +68,7 @@ class VeritasDesktopWindow(QMainWindow):
             ("keys", "My Cryptographic Keys"),
             ("import", "Import Document Package"),
             ("decrypted", "Decrypted Documents"),
+            ("verify", "Verify Watermark"),
             ("settings", "Settings"),
         ]
         for key, label in nav_specs:
@@ -133,6 +135,7 @@ class VeritasDesktopWindow(QMainWindow):
             self.history_store,
         )
         self.decrypted_screen = DecryptedDocumentsScreen(self.history_store)
+        self.verify_screen = VerifyWatermarkScreen()
         self.settings_screen = SettingsScreen(self.vault_manager)
 
         self._screens: dict[str, tuple[QWidget, str]] = {
@@ -140,6 +143,7 @@ class VeritasDesktopWindow(QMainWindow):
             "keys": (self.keys_screen, "My Cryptographic Keys"),
             "import": (self.import_screen, "Import Document Package"),
             "decrypted": (self.decrypted_screen, "Decrypted Documents"),
+            "verify": (self.verify_screen, "Verify Watermark"),
             "settings": (self.settings_screen, "Settings"),
         }
         for widget, _ in self._screens.values():
@@ -150,6 +154,9 @@ class VeritasDesktopWindow(QMainWindow):
         self.import_screen.vault_state_changed.connect(self._on_vault_state_changed)
         self.import_screen.decryption_recorded.connect(self.decrypted_screen.refresh)
         self.import_screen.open_keys_requested.connect(lambda: self.navigate_to("keys"))
+        self.decrypted_screen.verify_watermark_requested.connect(
+            lambda: self.navigate_to("verify")
+        )
 
         self.navigate_to("overview")
         self._update_vault_badge()

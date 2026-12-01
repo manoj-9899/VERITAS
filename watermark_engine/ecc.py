@@ -5,11 +5,11 @@ from __future__ import annotations
 import numpy as np
 
 from watermark_engine.exceptions import InvalidPayloadError
-from watermark_engine.payload import PAYLOAD_BYTE_LENGTH
+from watermark_engine.payload import PAYLOAD_BYTE_LENGTH, PAYLOAD_BYTE_LENGTH_V1
 
-NIBBLE_COUNT = PAYLOAD_BYTE_LENGTH * 2  # 64 nibbles for 32 bytes
 CODEWORD_BITS = 7
-CODED_BIT_COUNT = NIBBLE_COUNT * CODEWORD_BITS  # 448 coded bits
+CODED_BIT_COUNT_V1 = PAYLOAD_BYTE_LENGTH_V1 * 2 * CODEWORD_BITS  # 448 bits (32B v1)
+CODED_BIT_COUNT = PAYLOAD_BYTE_LENGTH * 2 * CODEWORD_BITS  # 560 bits (40B v2)
 
 # Systematic Hamming(7,4): codeword = [d0, d1, d2, d3, p0, p1, p2]
 # p0 = d0 ^ d1 ^ d3
@@ -26,15 +26,24 @@ _SYNDROME_TO_BIT_INDEX: dict[tuple[int, int, int], int] = {
 }
 
 
+def coded_bit_count_for_bytes(byte_len: int) -> int:
+    """Return total interleaved Hamming(7,4) coded bits for `byte_len` bytes."""
+    return byte_len * 2 * CODEWORD_BITS
+
+
 def encode_payload_bits(payload_bytes: bytes) -> np.ndarray:
-    """Encode 32 payload bytes into 448 Hamming(7,4) interleaved bits."""
-    if not isinstance(payload_bytes, (bytes, bytearray)) or len(payload_bytes) != PAYLOAD_BYTE_LENGTH:
+    """Encode 40-byte (v2) or 32-byte (v1) payload into interleaved Hamming(7,4) bits."""
+    if not isinstance(payload_bytes, (bytes, bytearray)) or len(payload_bytes) not in (
+        PAYLOAD_BYTE_LENGTH,
+        PAYLOAD_BYTE_LENGTH_V1,
+    ):
         raise InvalidPayloadError(
-            f"ECC encoder requires exactly {PAYLOAD_BYTE_LENGTH} payload bytes."
+            f"ECC encoder requires {PAYLOAD_BYTE_LENGTH} bytes (v2) or {PAYLOAD_BYTE_LENGTH_V1} bytes (v1)."
         )
 
+    nibble_count = len(payload_bytes) * 2
     raw_bits = np.unpackbits(np.frombuffer(payload_bytes, dtype=np.uint8))
-    nibbles = raw_bits.reshape(NIBBLE_COUNT, 4)
+    nibbles = raw_bits.reshape(nibble_count, 4)
 
     d0 = nibbles[:, 0]
     d1 = nibbles[:, 1]
@@ -46,22 +55,23 @@ def encode_payload_bits(payload_bytes: bytes) -> np.ndarray:
     p2 = d1 ^ d2 ^ d3
 
     codewords = np.column_stack([d0, d1, d2, d3, p0, p1, p2]).astype(np.uint8)
-    # Column-major interleaving across all 64 codewords spreads burst errors
+    # Column-major interleaving spreads burst errors across distinct codewords
     return codewords.T.reshape(-1)
 
 
 def decode_payload_bits(coded_bits: np.ndarray) -> tuple[bytes, int]:
-    """De-interleave 448 coded bits, apply Hamming(7,4) correction, and return (bytes, corrections)."""
+    """De-interleave 560 (v2) or 448 (v1) coded bits and apply Hamming(7,4) correction."""
     arr = np.asarray(coded_bits, dtype=np.uint8).reshape(-1)
-    if arr.size != CODED_BIT_COUNT:
+    if arr.size not in (CODED_BIT_COUNT, CODED_BIT_COUNT_V1):
         raise InvalidPayloadError(
-            f"ECC decoder requires {CODED_BIT_COUNT} bits, got {arr.size}."
+            f"ECC decoder requires {CODED_BIT_COUNT} (v2) or {CODED_BIT_COUNT_V1} (v1) bits, got {arr.size}."
         )
 
-    codewords = arr.reshape(CODEWORD_BITS, NIBBLE_COUNT).T.copy()
+    nibble_count = arr.size // CODEWORD_BITS
+    codewords = arr.reshape(CODEWORD_BITS, nibble_count).T.copy()
     corrected_count = 0
 
-    for idx in range(NIBBLE_COUNT):
+    for idx in range(nibble_count):
         cw = codewords[idx]
         s0 = int(cw[0] ^ cw[1] ^ cw[3] ^ cw[4])
         s1 = int(cw[0] ^ cw[2] ^ cw[3] ^ cw[5])

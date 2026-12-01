@@ -14,9 +14,10 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 3, Prompt 2 (Implemented):** Single-ciphertext `AES-256-GCM` document upload & encryption, per-recipient `ML-KEM-768` key-envelope sealing, atomic local ciphertext storage (`storage/encrypted_documents/`), `/api/documents` REST endpoints, and downloadable per-recipient ZIP packages.
 - **Milestone 4, Prompt 1 (Implemented):** PySide6 Recipient Desktop Application (`desktop/`) with offline `ML-KEM-768` + `ML-DSA-65` key generation, `Argon2id` + `AES-256-GCM` local encrypted key vault, lock/auto-lock lifecycle, and public identity JSON export.
 - **Milestone 4, Prompt 2 (Implemented):** Recipient distribution ZIP package import & validation (ZIP bomb/path-traversal protection), `ML-DSA-65`-signed Recipient UUID binding, background `QThread` local decryption (`ML-KEM-768` + `HKDF-SHA256` + `AES-256-GCM` + `SHA-256`), atomic verified `.pdf` saving, and metadata-only decryption history.
-- **Milestone 5, Prompt 1 (Implemented):** Standalone forensic PDF watermarking engine (`watermark_engine/`) using `128-bit` CSPRNG session payloads + optional `HMAC-SHA256` + `CRC-32`, `Hamming(7,4)` interleaved ECC, and vectorized `8x8` mid-band 2D DCT embedding/extraction via `pymupdf`, `opencv-python-headless`, and `numpy`.
+- **Milestone 5, Prompt 1 (Implemented):** Standalone forensic PDF watermarking engine (`watermark_engine/`) using `128-bit` CSPRNG session payloads + optional 128-bit `HMAC-SHA256` + `CRC-32` (`v2` 40-byte format, `v1`-compatible), `Hamming(7,4)` interleaved ECC, and vectorized `8x8` mid-band 2D DCT embedding/extraction via `pymupdf`, `opencv-python-headless`, and `numpy`.
+- **Milestone 5, Prompt 2 (Implemented):** Integrated session watermarking and extraction verification into recipient desktop decryption (`desktop/`), with local PDF watermark verification UI (`Verify Watermark`) and canonical-ready metadata-only decryption history.
 - **Upcoming Milestones:**
-  1. Integration of watermarking and `ML-DSA-65` provenance signing into desktop decryption.
+  1. `ML-DSA-65` decryption provenance event signing.
   2. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
   3. Forensic leak investigation console.
 

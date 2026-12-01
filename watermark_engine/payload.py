@@ -1,4 +1,4 @@
-"""Compact versioned binary forensic watermark payload with CRC-32 and optional HMAC-SHA256."""
+"""Compact versioned binary forensic watermark payload with CRC-32 and optional 128-bit HMAC-SHA256."""
 
 from __future__ import annotations
 
@@ -9,24 +9,45 @@ import struct
 import zlib
 from dataclasses import dataclass, field
 
-from watermark_engine.exceptions import InvalidPayloadError, WatermarkAuthenticationError
+from watermark_engine.exceptions import (
+    InvalidPayloadError,
+    UnsupportedWatermarkVersionError,
+    WatermarkAuthenticationError,
+)
 
 PAYLOAD_MAGIC = b"VW"
-PAYLOAD_VERSION = 1
+PAYLOAD_VERSION_V1 = 1
+PAYLOAD_VERSION = 2
+SUPPORTED_PAYLOAD_VERSIONS = frozenset({PAYLOAD_VERSION_V1, PAYLOAD_VERSION})
 FLAG_AUTHENTICATED = 0x01
 WATERMARK_ID_BYTES = 16
-HMAC_TAG_BYTES = 8
+HMAC_TAG_BYTES_V1 = 8
+HMAC_TAG_BYTES = 16  # 128-bit HMAC-SHA256 tag in v2
 CRC32_BYTES = 4
-PAYLOAD_BYTE_LENGTH = 32  # 2 (magic) + 1 (ver) + 1 (flags) + 16 (id) + 8 (hmac) + 4 (crc32)
-PAYLOAD_BIT_LENGTH = PAYLOAD_BYTE_LENGTH * 8  # 256 bits
+
+PAYLOAD_BYTE_LENGTH_V1 = 32  # 2 + 1 + 1 + 16 + 8 + 4
+PAYLOAD_BYTE_LENGTH = 40  # 2 (magic) + 1 (ver) + 1 (flags) + 16 (id) + 16 (hmac) + 4 (crc32)
+PAYLOAD_BIT_LENGTH = PAYLOAD_BYTE_LENGTH * 8  # 320 bits
 MIN_AUTH_KEY_BYTES = 16
 
-_HEADER_STRUCT = struct.Struct(">2sBB16s8sI")
+_HEADER_STRUCT_V1 = struct.Struct(">2sBB16s8sI")
+_HEADER_STRUCT_V2 = struct.Struct(">2sBB16s16sI")
+
+
+def payload_byte_length_for_version(version: int) -> int:
+    """Return expected binary payload byte length for a supported payload version."""
+    if version == PAYLOAD_VERSION_V1:
+        return PAYLOAD_BYTE_LENGTH_V1
+    if version == PAYLOAD_VERSION:
+        return PAYLOAD_BYTE_LENGTH
+    raise UnsupportedWatermarkVersionError(
+        f"Unsupported watermark payload version: {version}."
+    )
 
 
 @dataclass(frozen=True)
 class WatermarkPayload:
-    """Compact 32-byte session watermark payload (contains zero PII or timestamps)."""
+    """Versioned binary session watermark payload (contains zero PII or timestamps)."""
 
     version: int
     authenticated: bool
@@ -54,8 +75,9 @@ def _compute_hmac_tag(
     flags: int,
     watermark_id: bytes,
 ) -> bytes:
+    tag_len = HMAC_TAG_BYTES_V1 if version == PAYLOAD_VERSION_V1 else HMAC_TAG_BYTES
     message = struct.pack(">2sBB16s", PAYLOAD_MAGIC, version, flags, watermark_id)
-    return hmac.new(auth_key, message, hashlib.sha256).digest()[:HMAC_TAG_BYTES]
+    return hmac.new(auth_key, message, hashlib.sha256).digest()[:tag_len]
 
 
 def _validate_auth_key(auth_key: bytes) -> bytes:
@@ -73,15 +95,25 @@ def create_watermark_payload(
     *,
     auth_key: bytes | None = None,
     watermark_id: bytes | None = None,
+    version: int = PAYLOAD_VERSION,
 ) -> WatermarkPayload:
-    """Create a versioned 32-byte watermark payload with a CSPRNG session identifier.
+    """Create a versioned binary watermark payload with a CSPRNG session identifier.
 
-    If `auth_key` is provided, an 8-byte truncated HMAC-SHA256 tag is embedded.
+    Uses v2 (40 bytes, 128-bit HMAC-SHA256 tag when keyed) by default.
     """
+    if version not in SUPPORTED_PAYLOAD_VERSIONS:
+        raise UnsupportedWatermarkVersionError(
+            f"Unsupported watermark payload version: {version}."
+        )
+    tag_len = HMAC_TAG_BYTES_V1 if version == PAYLOAD_VERSION_V1 else HMAC_TAG_BYTES
+
     if watermark_id is None:
         raw_id = secrets.token_bytes(WATERMARK_ID_BYTES)
     else:
-        if not isinstance(watermark_id, (bytes, bytearray)) or len(watermark_id) != WATERMARK_ID_BYTES:
+        if (
+            not isinstance(watermark_id, (bytes, bytearray))
+            or len(watermark_id) != WATERMARK_ID_BYTES
+        ):
             raise InvalidPayloadError(
                 f"watermark_id must be exactly {WATERMARK_ID_BYTES} bytes."
             )
@@ -92,21 +124,23 @@ def create_watermark_payload(
         flags = FLAG_AUTHENTICATED
         hmac_tag = _compute_hmac_tag(
             key_bytes,
-            version=PAYLOAD_VERSION,
+            version=version,
             flags=flags,
             watermark_id=raw_id,
         )
         authenticated = True
     else:
         flags = 0
-        hmac_tag = b"\x00" * HMAC_TAG_BYTES
+        hmac_tag = b"\x00" * tag_len
         authenticated = False
 
-    body_28 = struct.pack(">2sBB16s8s", PAYLOAD_MAGIC, PAYLOAD_VERSION, flags, raw_id, hmac_tag)
-    crc32 = zlib.crc32(body_28) & 0xFFFFFFFF
+    body_prefix = struct.pack(
+        f">2sBB16s{tag_len}s", PAYLOAD_MAGIC, version, flags, raw_id, hmac_tag
+    )
+    crc32 = zlib.crc32(body_prefix) & 0xFFFFFFFF
 
     return WatermarkPayload(
-        version=PAYLOAD_VERSION,
+        version=version,
         authenticated=authenticated,
         watermark_id=raw_id,
         hmac_tag=hmac_tag,
@@ -115,18 +149,24 @@ def create_watermark_payload(
 
 
 def serialize_payload(payload: WatermarkPayload) -> bytes:
-    """Serialize a WatermarkPayload into its exact 32-byte binary representation."""
+    """Serialize a WatermarkPayload into its exact binary representation (40B v2 / 32B v1)."""
     if not isinstance(payload, WatermarkPayload):
         raise InvalidPayloadError("Expected a WatermarkPayload instance.")
-    if payload.version != PAYLOAD_VERSION:
-        raise InvalidPayloadError(f"Unsupported payload version: {payload.version}.")
+    if payload.version not in SUPPORTED_PAYLOAD_VERSIONS:
+        raise UnsupportedWatermarkVersionError(
+            f"Unsupported watermark payload version: {payload.version}."
+        )
+    expected_tag_len = (
+        HMAC_TAG_BYTES_V1 if payload.version == PAYLOAD_VERSION_V1 else HMAC_TAG_BYTES
+    )
     if len(payload.watermark_id) != WATERMARK_ID_BYTES:
         raise InvalidPayloadError("Invalid watermark_id length.")
-    if len(payload.hmac_tag) != HMAC_TAG_BYTES:
+    if len(payload.hmac_tag) != expected_tag_len:
         raise InvalidPayloadError("Invalid hmac_tag length.")
 
     flags = FLAG_AUTHENTICATED if payload.authenticated else 0
-    return _HEADER_STRUCT.pack(
+    packer = _HEADER_STRUCT_V1 if payload.version == PAYLOAD_VERSION_V1 else _HEADER_STRUCT_V2
+    return packer.pack(
         PAYLOAD_MAGIC,
         payload.version,
         flags,
@@ -137,29 +177,44 @@ def serialize_payload(payload: WatermarkPayload) -> bytes:
 
 
 def parse_payload(raw_bytes: bytes) -> WatermarkPayload:
-    """Parse and checksum-verify a 32-byte binary watermark payload."""
+    """Parse and checksum-verify a v2 (40-byte) or legacy v1 (32-byte) payload."""
     if not isinstance(raw_bytes, (bytes, bytearray)):
         raise InvalidPayloadError("Serialized watermark payload must be bytes.")
     raw = bytes(raw_bytes)
-    if len(raw) != PAYLOAD_BYTE_LENGTH:
+    if len(raw) not in (PAYLOAD_BYTE_LENGTH, PAYLOAD_BYTE_LENGTH_V1):
         raise InvalidPayloadError(
-            f"Watermark payload must be {PAYLOAD_BYTE_LENGTH} bytes, got {len(raw)}."
+            f"Watermark payload must be {PAYLOAD_BYTE_LENGTH} bytes (v2) or "
+            f"{PAYLOAD_BYTE_LENGTH_V1} bytes (v1), got {len(raw)}."
         )
 
-    magic, version, flags, watermark_id, hmac_tag, expected_crc = _HEADER_STRUCT.unpack(raw)
-    if magic != PAYLOAD_MAGIC:
+    if raw[:2] != PAYLOAD_MAGIC:
         raise InvalidPayloadError("Invalid watermark payload magic header.")
-    if version != PAYLOAD_VERSION:
-        raise InvalidPayloadError(f"Unsupported watermark payload version: {version}.")
+
+    version = raw[2]
+    if version not in SUPPORTED_PAYLOAD_VERSIONS:
+        raise UnsupportedWatermarkVersionError(
+            f"Unsupported watermark payload version: {version}."
+        )
+
+    expected_len = payload_byte_length_for_version(version)
+    if len(raw) != expected_len:
+        raise InvalidPayloadError(
+            f"Payload version {version} requires {expected_len} bytes, got {len(raw)}."
+        )
+
+    unpacker = _HEADER_STRUCT_V1 if version == PAYLOAD_VERSION_V1 else _HEADER_STRUCT_V2
+    _, _, flags, watermark_id, hmac_tag, expected_crc = unpacker.unpack(raw)
+    tag_len = HMAC_TAG_BYTES_V1 if version == PAYLOAD_VERSION_V1 else HMAC_TAG_BYTES
+
     if flags not in (0, FLAG_AUTHENTICATED):
         raise InvalidPayloadError(f"Invalid watermark payload flags: {flags}.")
 
-    actual_crc = zlib.crc32(raw[:28]) & 0xFFFFFFFF
+    actual_crc = zlib.crc32(raw[:-CRC32_BYTES]) & 0xFFFFFFFF
     if actual_crc != expected_crc:
         raise InvalidPayloadError("Watermark payload CRC-32 checksum mismatch.")
 
     authenticated = flags == FLAG_AUTHENTICATED
-    if not authenticated and hmac_tag != (b"\x00" * HMAC_TAG_BYTES):
+    if not authenticated and hmac_tag != (b"\x00" * tag_len):
         raise InvalidPayloadError("Unauthenticated payload contains non-zero HMAC tag.")
 
     return WatermarkPayload(
@@ -183,7 +238,7 @@ def validate_watermark_payload(
     elif isinstance(payload_or_bytes, WatermarkPayload):
         payload = parse_payload(serialize_payload(payload_or_bytes))
     else:
-        raise InvalidPayloadError("Expected WatermarkPayload or 32-byte serialized payload.")
+        raise InvalidPayloadError("Expected WatermarkPayload or serialized payload bytes.")
 
     if auth_key is not None:
         key_bytes = _validate_auth_key(auth_key)

@@ -6,30 +6,34 @@ This document specifies the standalone forensic watermarking engine (`watermark_
 
 ---
 
-## 1. Binary Payload Format (`32 Bytes = 256 Bits`)
+## 1. Binary Payload Format (`v2`: `40 Bytes = 320 Bits`, legacy `v1`: `32 Bytes`)
 
 Implemented in `watermark_engine/payload.py`:
 
-| Offset | Length | Field | Purpose |
+| Offset (`v2`) | Length | Field | Purpose |
 | --- | --- | --- | --- |
 | `0..1` | 2 bytes | `magic` (`b"VW"`) | Fixed format preamble to filter unwatermarked noise |
-| `2` | 1 byte | `version` (`0x01`) | Payload schema version |
-| `3` | 1 byte | `flags` (`0x00` or `0x01`) | `0x01` indicates keyed HMAC-SHA256 authentication |
+| `2` | 1 byte | `version` (`0x02`) | Payload schema version (`0x02` current; `0x01` legacy supported) |
+| `3` | 1 byte | `flags` (`0x00` or `0x01`) | `0x01` indicates keyed 128-bit `HMAC-SHA256` authentication |
 | `4..19` | 16 bytes | `watermark_id` | 128-bit CSPRNG identifier (`secrets.token_bytes(16)`) |
-| `20..27` | 8 bytes | `hmac_tag` | First 8 bytes of `HMAC-SHA256(auth_key, bytes[0..19])` (zeros if unkeyed) |
-| `28..31` | 4 bytes | `crc32` | Unsigned big-endian CRC-32 over bytes `0..27` |
+| `20..35` | 16 bytes | `hmac_tag` | First 16 bytes (128 bits) of `HMAC-SHA256(auth_key, bytes[0..19])` (zeros if unkeyed; `v1` used 8 bytes) |
+| `36..39` | 4 bytes | `crc32` | Unsigned big-endian CRC-32 over bytes `0..35` (integrity check only, **not** cryptographic authenticity) |
 
 * **Zero PII:** Contains no names, emails, user IDs, timestamps, or sequential counters.
 * **Collision Resistance:** 128-bit CSPRNG randomness makes accidental collisions negligible.
-* **Keyed Authentication:** When `auth_key` (>= 16 bytes) is provided, extraction verifies `hmac.compare_digest` and returns `status = "AUTH_FAILED"` if the key is wrong or missing.
+* **Keyed Authentication & Security Boundary:**
+  * When `auth_key` (>= 16 bytes) is provided, `v2` embeds a 128-bit `HMAC-SHA256` tag and extraction verifies it with `hmac.compare_digest` (returning `AUTH_FAILED` on mismatch or missing key).
+  * VERITAS **never** embeds a shared HMAC secret across all recipients and **never** derives an authentication key from public identifiers.
+  * When the desktop client operates without a per-session authentication key in Milestone 5, it generates an unkeyed `v2` session watermark (`authenticated = False`); cryptographic binding between `watermark_id`, recipient identity, and the session is established by the upcoming `ML-DSA-65`-signed provenance event and 4-node audit ledger.
+  * `CRC-32` detects transmission/extraction bit errors—it **never** provides cryptographic authenticity.
 
 ---
 
 ## 2. Error Correction & Interleaving (`watermark_engine/ecc.py`)
 
-1. **Hamming(7,4) Encoding:** Each 4-bit nibble of the 32-byte payload (64 nibbles total) is encoded into a 7-bit systematic Hamming codeword (`448` coded bits total), enabling single-bit error correction per codeword (`ecc_corrected_bits` reported on extraction).
-2. **Block Interleaving:** The `64 × 7` codeword matrix is written row-wise and transmitted column-wise so localized visual distortions spread across independent codewords rather than overwhelming one nibble.
-3. **Spatial & Cross-Page Repetition:** The 448 coded bits repeat cyclically across all `8 × 8` DCT blocks on every page (e.g., `32,754` blocks ≈ `73` full copies on a single `150 DPI` Letter page).
+1. **Hamming(7,4) Encoding:** Each 4-bit nibble of the 40-byte `v2` payload (80 nibbles total) is encoded into a 7-bit systematic Hamming codeword (`560` coded bits total; `448` coded bits for `v1`), enabling single-bit error correction per codeword (`ecc_corrected_bits` reported on extraction).
+2. **Block Interleaving:** The `80 × 7` codeword matrix is written row-wise and transmitted column-wise so localized visual distortions spread across independent codewords rather than overwhelming one nibble.
+3. **Spatial & Cross-Page Repetition:** The 560 coded bits repeat cyclically across all `8 × 8` DCT blocks on every page (e.g., `32,754` blocks ≈ `58` full copies on a single `150 DPI` Letter page).
 
 ---
 
@@ -46,6 +50,7 @@ Implemented in `watermark_engine/payload.py`:
   * `"EXTRACTED"`: Valid structure, CRC-32, HMAC (when keyed), `signal_coverage >= 0.15`, and `bit_agreement_ratio >= 0.54`.
   * `"AUTH_FAILED"`: Valid watermark structure/CRC-32, but HMAC verification failed or missing required key.
   * `"CORRUPTED"`: Substantial signal coverage (`>= 0.15`) and spatial agreement (`>= 0.62`), yet payload structure/CRC-32 failed.
+  * `"UNSUPPORTED_VERSION"`: Extracted payload carried an unrecognized version byte.
   * `"NOT_FOUND"`: Unwatermarked PDF (`signal_coverage < 0.15`) or indistinguishable noise.
 
 ---

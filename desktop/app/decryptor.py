@@ -1,4 +1,4 @@
-"""Recipient identity verification, local decryption, and atomic PDF persistence."""
+"""Recipient identity verification, decryption, mandatory watermarking, and atomic save."""
 
 from __future__ import annotations
 
@@ -19,29 +19,48 @@ from desktop.app.exceptions import (
     PackageSaveError,
     RecipientIdentityMismatchError,
     UnsupportedDocumentTypeError,
+    WatermarkVerificationError,
 )
 from desktop.app.package_importer import ParsedVeritasPackage
 from desktop.app.vault import KeyVaultManager
+from watermark_engine import (
+    WatermarkError,
+    create_watermark_payload,
+    embed_watermark_bytes,
+    extract_watermark_bytes,
+)
 
 
 @dataclass(frozen=True)
 class DecryptedDocumentResult:
-    """Verified in-memory decryption output ready for safe user-directed PDF saving."""
+    """Verified, watermarked in-memory PDF ready for safe local persistence.
+
+    Only watermarked PDF bytes are retained; unwatermarked plaintext is discarded
+    immediately after in-memory watermark embedding.
+    """
 
     document_id: str
     title: str
     original_filename: str
     recipient_id: str
     encryption_algorithm: str
-    plaintext_sha256: str
-    file_size_bytes: int
+    original_sha256: str
+    watermarked_sha256: str
+    original_file_size_bytes: int
+    watermarked_file_size_bytes: int
+    watermark_id_hex: str
+    watermark_version: int
+    watermark_status: str
+    watermark_confidence: float
+    watermark_bit_agreement: float
     verified_at: str
-    plaintext_bytes: bytes = field(repr=False)
+    watermarked_bytes: bytes = field(repr=False)
 
     def __repr__(self) -> str:
         return (
             f"DecryptedDocumentResult(document_id={self.document_id!r}, "
-            f"title={self.title!r}, sha256={self.plaintext_sha256[:16]!r})"
+            f"watermark_id_hex={self.watermark_id_hex!r}, "
+            f"watermark_status={self.watermark_status!r})"
         )
 
 
@@ -64,9 +83,11 @@ def decrypt_verified_package(
     cancel_check: Callable[[], bool] | None = None,
     stage_callback: Callable[[str], None] | None = None,
 ) -> DecryptedDocumentResult:
-    """Verify recipient identity binding, recover DEK via ML-KEM-768, and decrypt PDF."""
-    unlocked = vault_manager.get_unlocked_identity()
+    """Decrypt package in memory, verify integrity, embed unique watermark, and verify extraction."""
+    if stage_callback:
+        stage_callback("Recipient identity verification")
 
+    unlocked = vault_manager.get_unlocked_identity()
     bound_recipient_id = vault_manager.get_registered_recipient_id()
     if bound_recipient_id is None:
         raise RecipientIdentityMismatchError(
@@ -86,71 +107,151 @@ def decrypt_verified_package(
         raise DecryptionCancelledError("Decryption cancelled by user.")
 
     if stage_callback:
-        stage_callback("Decrypting")
+        stage_callback("Document decryption")
 
+    plaintext: bytes | None = None
+    watermarked_bytes: bytes | None = None
     try:
-        plaintext = decrypt_document_with_envelope(
-            package.document_bundle,
-            package.envelope,
-            unlocked.kem_keypair.secret_key,
-            expected_recipient_id=bound_recipient_id,
+        try:
+            plaintext = decrypt_document_with_envelope(
+                package.document_bundle,
+                package.envelope,
+                unlocked.kem_keypair.secret_key,
+                expected_recipient_id=bound_recipient_id,
+            )
+        except CryptoError as exc:
+            raise IntegrityVerificationError(
+                f"Cryptographic authentication or decryption failed: {exc}"
+            ) from exc
+
+        if cancel_check and cancel_check():
+            raise DecryptionCancelledError("Decryption cancelled by user.")
+
+        if stage_callback:
+            stage_callback("Original document integrity verification")
+
+        expected_sha256 = package.manifest["plaintext_sha256"]
+        actual_sha256 = hash_document_bytes(plaintext)
+        if actual_sha256 != expected_sha256:
+            raise IntegrityVerificationError(
+                "Decrypted plaintext SHA-256 does not match authenticated manifest."
+            )
+
+        if len(plaintext) != package.manifest["file_size_bytes"]:
+            raise IntegrityVerificationError(
+                "Decrypted file size does not match authenticated manifest."
+            )
+
+        if not plaintext.startswith(b"%PDF-"):
+            raise UnsupportedDocumentTypeError(
+                "Decrypted content is not a valid PDF document (%PDF- header missing)."
+            )
+
+        original_size = len(plaintext)
+
+        if cancel_check and cancel_check():
+            raise DecryptionCancelledError("Decryption cancelled by user.")
+
+        if stage_callback:
+            stage_callback("Session watermark generation")
+
+        # Session-unique 128-bit CSPRNG watermark ID (unkeyed v2 until ML-DSA provenance milestone;
+        # never uses a shared HMAC secret across recipients).
+        wm_payload = create_watermark_payload()
+
+        if cancel_check and cancel_check():
+            raise DecryptionCancelledError("Decryption cancelled by user.")
+
+        if stage_callback:
+            stage_callback("Watermark embedding")
+
+        try:
+            watermarked_bytes, _ = embed_watermark_bytes(plaintext, wm_payload)
+        except WatermarkError as exc:
+            raise WatermarkVerificationError(
+                f"Failed to embed session watermark into PDF: {exc}"
+            ) from exc
+
+        # Release unwatermarked plaintext immediately once watermarked copy exists
+        plaintext = None
+
+        if cancel_check and cancel_check():
+            raise DecryptionCancelledError("Decryption cancelled by user.")
+
+        if stage_callback:
+            stage_callback("Watermark extraction and verification")
+
+        try:
+            extraction = extract_watermark_bytes(watermarked_bytes)
+        except WatermarkError as exc:
+            raise WatermarkVerificationError(
+                f"Failed to verify embedded session watermark: {exc}"
+            ) from exc
+
+        if (
+            extraction.status != "EXTRACTED"
+            or extraction.payload is None
+            or extraction.watermark_id_hex != wm_payload.watermark_id_hex
+            or extraction.payload_version != wm_payload.version
+        ):
+            raise WatermarkVerificationError(
+                "Embedded watermark verification failed: extracted ID did not match session ID."
+            )
+
+        if cancel_check and cancel_check():
+            raise DecryptionCancelledError("Decryption cancelled by user.")
+
+        watermarked_sha256 = hash_document_bytes(watermarked_bytes)
+
+        result = DecryptedDocumentResult(
+            document_id=package.document_id,
+            title=package.title,
+            original_filename=sanitize_pdf_filename(package.original_filename),
+            recipient_id=bound_recipient_id,
+            encryption_algorithm=package.document_bundle.algorithm,
+            original_sha256=actual_sha256,
+            watermarked_sha256=watermarked_sha256,
+            original_file_size_bytes=original_size,
+            watermarked_file_size_bytes=len(watermarked_bytes),
+            watermark_id_hex=wm_payload.watermark_id_hex,
+            watermark_version=wm_payload.version,
+            watermark_status=extraction.status,
+            watermark_confidence=extraction.confidence,
+            watermark_bit_agreement=extraction.bit_agreement_ratio,
+            verified_at=datetime.now(timezone.utc).isoformat(),
+            watermarked_bytes=watermarked_bytes,
         )
-    except CryptoError as exc:
-        raise IntegrityVerificationError(
-            f"Cryptographic authentication or decryption failed: {exc}"
-        ) from exc
-
-    if cancel_check and cancel_check():
-        del plaintext
-        raise DecryptionCancelledError("Decryption cancelled by user.")
-
-    if stage_callback:
-        stage_callback("Integrity verification")
-
-    expected_sha256 = package.manifest["plaintext_sha256"]
-    actual_sha256 = hash_document_bytes(plaintext)
-    if actual_sha256 != expected_sha256:
-        del plaintext
-        raise IntegrityVerificationError(
-            "Decrypted plaintext SHA-256 does not match authenticated manifest."
-        )
-
-    if len(plaintext) != package.manifest["file_size_bytes"]:
-        del plaintext
-        raise IntegrityVerificationError(
-            "Decrypted file size does not match authenticated manifest."
-        )
-
-    if not plaintext.startswith(b"%PDF-"):
-        del plaintext
-        raise UnsupportedDocumentTypeError(
-            "Decrypted content is not a valid PDF document (%PDF- header missing)."
-        )
-
-    return DecryptedDocumentResult(
-        document_id=package.document_id,
-        title=package.title,
-        original_filename=sanitize_pdf_filename(package.original_filename),
-        recipient_id=bound_recipient_id,
-        encryption_algorithm=package.document_bundle.algorithm,
-        plaintext_sha256=actual_sha256,
-        file_size_bytes=len(plaintext),
-        verified_at=datetime.now(timezone.utc).isoformat(),
-        plaintext_bytes=plaintext,
-    )
+        watermarked_bytes = None
+        return result
+    finally:
+        # Release transient references; Python immutable bytes cannot be deterministically zeroed in RAM.
+        plaintext = None
+        watermarked_bytes = None
 
 
 def save_verified_pdf(
-    plaintext_bytes: bytes,
+    result: DecryptedDocumentResult,
     destination: Path,
     *,
     allow_overwrite: bool = False,
 ) -> Path:
-    """Atomically write verified PDF bytes to destination with restrictive permissions."""
-    if not isinstance(plaintext_bytes, (bytes, bytearray)) or not plaintext_bytes.startswith(
-        b"%PDF-"
-    ):
-        raise UnsupportedDocumentTypeError("Refusing to save non-PDF decrypted payload.")
+    """Atomically write only a watermark-verified PDF result to destination (0600)."""
+    if not isinstance(result, DecryptedDocumentResult):
+        raise WatermarkVerificationError(
+            "Only a verified DecryptedDocumentResult can be saved."
+        )
+    if result.watermark_status != "EXTRACTED" or not result.watermark_id_hex:
+        raise WatermarkVerificationError(
+            "Refusing to save document without verified forensic watermark."
+        )
+
+    pdf_bytes = result.watermarked_bytes
+    if not isinstance(pdf_bytes, (bytes, bytearray)) or not pdf_bytes.startswith(b"%PDF-"):
+        raise UnsupportedDocumentTypeError("Refusing to save non-PDF payload.")
+    if hash_document_bytes(pdf_bytes) != result.watermarked_sha256:
+        raise WatermarkVerificationError(
+            "Watermarked PDF bytes failed in-memory digest verification before save."
+        )
 
     target = Path(destination).resolve()
     if target.suffix.lower() != ".pdf":
@@ -165,13 +266,10 @@ def save_verified_pdf(
     tmp_path = target.parent / f".tmp-{uuid.uuid4().hex}.pdf"
     try:
         fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(bytes(plaintext_bytes))
-                handle.flush()
-                os.fsync(handle.fileno())
-        except Exception:
-            raise
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(bytes(pdf_bytes))
+            handle.flush()
+            os.fsync(handle.fileno())
 
         if target.exists() and not allow_overwrite:
             raise DestinationExistsError(f"Destination file already exists: {target.name}")
@@ -195,4 +293,4 @@ def save_verified_pdf(
                 tmp_path.unlink()
             except OSError:
                 pass
-        raise PackageSaveError(f"Failed to save decrypted PDF: {exc}") from exc
+        raise PackageSaveError(f"Failed to save watermarked PDF: {exc}") from exc

@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 import httpx
+import pymupdf
 import pytest
 
 from backend.app.core.config import Settings
@@ -19,7 +20,6 @@ from backend.app.db.init_db import init_db
 from backend.app.db.session import build_engine, create_session_factory, get_db
 from backend.app.main import create_app
 from crypto_engine.hashing import hash_document_bytes, hash_encrypted_bytes
-from crypto_engine.symmetric import encrypt_aes_gcm, generate_dek
 from desktop.app.config import DesktopConfig
 from desktop.app.decryptor import decrypt_verified_package, save_verified_pdf
 from desktop.app.exceptions import (
@@ -31,9 +31,19 @@ from desktop.app.exceptions import (
     VaultCorruptedError,
     VaultLockedError,
 )
-from desktop.app.history import DecryptionHistoryStore
 from desktop.app.package_importer import inspect_and_load_package
 from desktop.app.vault import Argon2idParams, KeyVaultManager
+from watermark_engine import extract_watermark
+
+
+def _make_valid_pdf_bytes(text: str = "VERITAS Test PDF") -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((72, 96), text, fontsize=14)
+    page.draw_rect(pymupdf.Rect(72, 140, 540, 680), color=(0.1, 0.2, 0.4), width=1.5)
+    raw = doc.tobytes()
+    doc.close()
+    return raw
 
 
 def _fast_params() -> Argon2idParams:
@@ -126,9 +136,11 @@ def _write_custom_zip(path: Path, entries: list[tuple[str, bytes]]) -> Path:
 def _make_backend_package_files(
     tmp_path: Path,
     *,
-    pdf_bytes: bytes = b"%PDF-1.7\n1 0 obj\n<< /Title (VERITAS Test PDF) >>\nendobj\n",
+    pdf_bytes: bytes | None = None,
     filename: str = "classified_brief.pdf",
 ) -> tuple[Path, Path, KeyVaultManager, KeyVaultManager, dict, dict]:
+    if pdf_bytes is None:
+        pdf_bytes = _make_valid_pdf_bytes("VERITAS Test PDF")
     app, engine = _build_backend(tmp_path)
     try:
         alice_mgr, alice_rec = _create_vault_and_register(
@@ -171,7 +183,7 @@ def _make_backend_package_files(
 
 
 def test_end_to_end_package_import_decryption_and_atomic_save(tmp_path: Path) -> None:
-    pdf_bytes = b"%PDF-1.7\nCONFIDENTIAL_CONTENT_VERITAS_M4P2\n%%EOF\n"
+    pdf_bytes = _make_valid_pdf_bytes("CONFIDENTIAL_CONTENT_VERITAS_M4P2")
     pkg_a, pkg_b, alice_mgr, bob_mgr, alice_rec, bob_rec = _make_backend_package_files(
         tmp_path, pdf_bytes=pdf_bytes
     )
@@ -186,27 +198,30 @@ def test_end_to_end_package_import_decryption_and_atomic_save(tmp_path: Path) ->
     with pytest.raises(VaultLockedError):
         decrypt_verified_package(parsed_a, alice_mgr)
 
-    # Unlock and decrypt
+    # Unlock and decrypt (automatically embeds and verifies unique session watermark)
     alice_mgr.unlock("AlicePass!123")
     res_a = decrypt_verified_package(parsed_a, alice_mgr)
-    assert res_a.plaintext_bytes == pdf_bytes
-    assert res_a.plaintext_sha256 == hash_document_bytes(pdf_bytes)
+    assert res_a.original_sha256 == hash_document_bytes(pdf_bytes)
+    assert res_a.watermark_status == "EXTRACTED"
+    assert res_a.watermarked_bytes.startswith(b"%PDF-")
 
-    # Bob decrypts his own package independently
+    # Bob decrypts his own package independently and receives a distinct watermark ID
     parsed_b = inspect_and_load_package(pkg_b)
     res_b = decrypt_verified_package(parsed_b, bob_mgr)
-    assert res_b.plaintext_bytes == pdf_bytes
+    assert res_b.original_sha256 == hash_document_bytes(pdf_bytes)
+    assert res_b.watermark_id_hex != res_a.watermark_id_hex
 
     # Atomic save with 0600 permissions and overwrite protection
     dest = tmp_path / "saved" / "classified_brief.pdf"
-    saved = save_verified_pdf(res_a.plaintext_bytes, dest)
-    assert saved.read_bytes() == pdf_bytes
+    saved = save_verified_pdf(res_a, dest)
+    assert saved.read_bytes() == res_a.watermarked_bytes
+    assert extract_watermark(saved).watermark_id_hex == res_a.watermark_id_hex
     assert stat.S_IMODE(os.stat(saved).st_mode) == 0o600
     assert [p.name for p in dest.parent.iterdir()] == ["classified_brief.pdf"]
 
     with pytest.raises(DestinationExistsError):
-        save_verified_pdf(res_a.plaintext_bytes, dest, allow_overwrite=False)
-    save_verified_pdf(res_a.plaintext_bytes, dest, allow_overwrite=True)
+        save_verified_pdf(res_a, dest, allow_overwrite=False)
+    save_verified_pdf(res_a, dest, allow_overwrite=True)
 
 
 def test_zip_validation_traversal_duplicates_missing_and_bomb_limits(
@@ -441,7 +456,7 @@ def test_plaintext_hash_mismatch_rejected_explicitly(tmp_path: Path) -> None:
     # Construct a package where ciphertext has valid AES-GCM for tampered_bytes,
     # but aad_metadata/manifest claim original_sha256 -> AES-GCM AAD fails too;
     # and verify direct hash mismatch check via mock/override of plaintext_sha256.
-    pdf_bytes = b"%PDF-1.7\nOriginal bytes"
+    pdf_bytes = _make_valid_pdf_bytes("Original bytes")
     pkg_a, _, alice_mgr, _, _, _ = _make_backend_package_files(tmp_path, pdf_bytes=pdf_bytes)
     parsed = inspect_and_load_package(pkg_a)
 
@@ -464,7 +479,7 @@ def test_pyside6_import_and_decrypted_screens_metadata_only(
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from desktop.main import create_desktop_app
 
-    pdf_bytes = b"%PDF-1.7\nUI_DECRYPT_TEST_BODY\n%%EOF\n"
+    pdf_bytes = _make_valid_pdf_bytes("UI_DECRYPT_TEST_BODY")
     pkg_a, _, alice_mgr, _, _, _ = _make_backend_package_files(tmp_path, pdf_bytes=pdf_bytes)
 
     app, window = create_desktop_app([], vault_manager=alice_mgr)
@@ -476,7 +491,7 @@ def test_pyside6_import_and_decrypted_screens_metadata_only(
 
         # Run worker synchronously via signal wait / event loop
         window.import_screen._handle_start_decryption()
-        for _ in range(50):
+        for _ in range(150):
             app.processEvents()
             if window.import_screen._decrypted_result is not None:
                 break
@@ -485,22 +500,24 @@ def test_pyside6_import_and_decrypted_screens_metadata_only(
             time.sleep(0.02)
 
         assert window.import_screen._decrypted_result is not None
-        assert "Decryption successful" in window.import_screen.state_label.text()
+        assert "ready to save" in window.import_screen.state_label.text().lower()
 
-        # Save verified PDF directly via save helper & record metadata-only history
-        saved_pdf = save_verified_pdf(
-            window.import_screen._decrypted_result.plaintext_bytes,
-            tmp_path / "ui_out.pdf",
-        )
+        # Save verified watermarked PDF & record metadata-only history
         res = window.import_screen._decrypted_result
+        saved_pdf = save_verified_pdf(res, tmp_path / "ui_out.pdf")
         window.history_store.add_entry(
             document_id=res.document_id,
             title=res.title,
             original_filename=res.original_filename,
             recipient_id=res.recipient_id,
+            watermark_id=res.watermark_id_hex,
+            watermark_version=res.watermark_version,
+            watermark_status=res.watermark_status,
             encryption_algorithm=res.encryption_algorithm,
-            plaintext_sha256=res.plaintext_sha256,
-            file_size_bytes=res.file_size_bytes,
+            original_sha256=res.original_sha256,
+            watermarked_sha256=res.watermarked_sha256,
+            original_file_size_bytes=res.original_file_size_bytes,
+            watermarked_file_size_bytes=res.watermarked_file_size_bytes,
             saved_path=saved_pdf,
             decrypted_at=res.verified_at,
         )
@@ -509,6 +526,7 @@ def test_pyside6_import_and_decrypted_screens_metadata_only(
         # History file stores metadata only (never plaintext PDF bytes)
         history_raw = window.history_store.history_path.read_text(encoding="utf-8")
         assert "UI_DECRYPT_TEST_BODY" not in history_raw
+        assert res.watermark_id_hex in history_raw
         assert "Executive Audit Report" in history_raw
 
         window.navigate_to("decrypted")

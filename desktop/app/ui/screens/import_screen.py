@@ -1,4 +1,4 @@
-"""Import Document Package and local decryption screen with background worker."""
+"""Import Document Package, decrypt, watermark, verify, and save screen."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from desktop.app.vault import KeyVaultManager
 
 
 class DecryptionWorker(QObject):
-    """Runs ML-KEM-768 decapsulation and AES-256-GCM decryption off the UI thread."""
+    """Runs decryption, watermarking, and extraction verification off the UI thread."""
 
     stage_changed = Signal(str)
     succeeded = Signal(object)
@@ -63,13 +63,13 @@ class DecryptionWorker(QObject):
         except DesktopError as exc:
             self.failed.emit(str(exc))
         except Exception:
-            self.failed.emit("Unexpected error during package decryption.")
+            self.failed.emit("Unexpected error during package decryption and watermarking.")
         finally:
             self.finished.emit()
 
 
 class ImportPackageScreen(QWidget):
-    """Workflow screen for importing a VERITAS ZIP package, decrypting, and saving PDF."""
+    """Workflow screen for importing a ZIP package, watermarking, and saving verified PDF."""
 
     vault_state_changed = Signal()
     decryption_recorded = Signal()
@@ -100,8 +100,8 @@ class ImportPackageScreen(QWidget):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Select an encrypted VERITAS distribution ZIP package, verify its structure and "
-            "recipient envelope against your local vault identity, and save the verified PDF."
+            "Select an encrypted VERITAS distribution ZIP package, verify integrity, embed a "
+            "unique session watermark, verify extraction, and save the watermarked PDF locally."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
@@ -129,17 +129,24 @@ class ImportPackageScreen(QWidget):
         pkg_layout.addWidget(self.state_label)
         layout.addWidget(pkg_card)
 
-        # 2. Metadata & verification card
+        # 2. Metadata & watermark verification card
         self.meta_card, meta_layout = create_card(
-            "2. Package Metadata & Integrity Checks",
-            "Review package details before decryption. Plaintext is never written before AEAD + SHA-256 checks succeed.",
+            "2. Package Metadata & Watermark Verification",
+            "Unwatermarked plaintext is never saved. Output is unlocked only after watermark extraction verification.",
         )
         self.meta_details_label = QLabel("No package loaded.")
         self.meta_details_label.setObjectName("MonoValue")
         self.meta_details_label.setWordWrap(True)
         meta_layout.addWidget(self.meta_details_label)
 
-        self.integrity_label = QLabel("Integrity Verification: Pending decryption")
+        self.watermark_details_label = QLabel(
+            "Session Watermark: Pending decryption & embedding"
+        )
+        self.watermark_details_label.setObjectName("MonoValue")
+        self.watermark_details_label.setWordWrap(True)
+        meta_layout.addWidget(self.watermark_details_label)
+
+        self.integrity_label = QLabel("Verification Result: Pending")
         self.integrity_label.setObjectName("MutedText")
         self.integrity_label.setWordWrap(True)
         meta_layout.addWidget(self.integrity_label)
@@ -173,13 +180,13 @@ class ImportPackageScreen(QWidget):
         unlock_layout.addLayout(unlock_row)
         layout.addWidget(self.unlock_prompt_card)
 
-        # 4. Decrypt & Save controls
+        # 4. Decrypt, Watermark & Save controls
         action_card, action_layout = create_card(
-            "3. Decrypt & Save Verified PDF",
-            "Decryption executes locally using ML-KEM-768 decapsulation and AES-256-GCM.",
+            "3. Decrypt, Watermark & Save PDF",
+            "Decrypts locally via ML-KEM-768 + AES-256-GCM, embeds a unique session watermark, and verifies extraction.",
         )
         btn_row = QHBoxLayout()
-        self.decrypt_btn = QPushButton("Decrypt & Verify Document")
+        self.decrypt_btn = QPushButton("Decrypt & Watermark Document")
         self.decrypt_btn.setObjectName("PrimaryButton")
         self.decrypt_btn.clicked.connect(self._handle_start_decryption)
         btn_row.addWidget(self.decrypt_btn)
@@ -190,7 +197,7 @@ class ImportPackageScreen(QWidget):
         self.cancel_btn.hide()
         btn_row.addWidget(self.cancel_btn)
 
-        self.save_pdf_btn = QPushButton("Save Verified PDF...")
+        self.save_pdf_btn = QPushButton("Save Watermarked PDF...")
         self.save_pdf_btn.setObjectName("PrimaryButton")
         self.save_pdf_btn.clicked.connect(self._handle_save_pdf)
         self.save_pdf_btn.setEnabled(False)
@@ -215,7 +222,7 @@ class ImportPackageScreen(QWidget):
         self.refresh()
 
     def clear_transient_plaintext(self) -> None:
-        """Discard any decrypted PDF bytes held in memory."""
+        """Discard any decrypted/watermarked PDF bytes held transiently in memory."""
         self._decrypted_result = None
         self.save_pdf_btn.setEnabled(False)
 
@@ -241,7 +248,8 @@ class ImportPackageScreen(QWidget):
         except DesktopError as exc:
             self._set_state("Decryption failed")
             self.meta_details_label.setText("Package validation failed.")
-            self.integrity_label.setText("Integrity Verification: Failed package validation")
+            self.watermark_details_label.setText("Session Watermark: Not generated")
+            self.integrity_label.setText("Verification Result: Package validation failed")
             self._show_feedback(str(exc), is_error=True)
             self.refresh()
             return
@@ -257,8 +265,11 @@ class ImportPackageScreen(QWidget):
             f"{parsed.envelope.kem_algorithm} ({parsed.envelope.hkdf_algorithm})\n"
             f"Declared Plaintext Size: {m['file_size_bytes']} bytes"
         )
+        self.watermark_details_label.setText(
+            "Session Watermark: Pending decryption & embedding"
+        )
         self.integrity_label.setText(
-            "Integrity Verification: Ciphertext SHA-256 verified; awaiting local AEAD & plaintext SHA-256 verification"
+            "Verification Result: Ciphertext SHA-256 verified; awaiting local decryption & session watermarking"
         )
         self.feedback_frame.hide()
         self.refresh()
@@ -345,7 +356,8 @@ class ImportPackageScreen(QWidget):
         if self._parsed_package is None:
             return
         self.clear_transient_plaintext()
-        self._set_state("Decrypting")
+        self._set_state("Recipient identity verification")
+        self.watermark_details_label.setText("Session Watermark: Generating & embedding...")
         self.feedback_frame.hide()
 
         thread = QThread(self)
@@ -372,20 +384,30 @@ class ImportPackageScreen(QWidget):
 
     def _on_decryption_succeeded(self, result: DecryptedDocumentResult) -> None:
         self._decrypted_result = result
-        self._set_state("Decryption successful")
+        self._set_state("Final watermarked document ready to save")
+        self.watermark_details_label.setText(
+            f"Session Watermark ID: {result.watermark_id_hex}\n"
+            f"Watermark Format Version: v{result.watermark_version}  |  "
+            f"Watermark Verification: {result.watermark_status} "
+            f"(confidence {result.watermark_confidence:.2%}, agreement {result.watermark_bit_agreement:.2%})"
+        )
         self.integrity_label.setText(
-            f"Integrity Verification: PASSED (AES-256-GCM AEAD + SHA-256 {result.plaintext_sha256[:16]}...)"
+            f"Verification Result: PASSED (Original SHA-256 {result.original_sha256[:16]}... | "
+            f"Watermarked SHA-256 {result.watermarked_sha256[:16]}...)"
         )
         self._show_feedback(
-            "All cryptographic authentication and SHA-256 integrity checks passed. "
-            "Click 'Save Verified PDF...' to write the file locally."
+            "Decryption, AEAD/SHA-256 integrity, session watermarking, and watermark extraction verification "
+            "all succeeded. Click 'Save Watermarked PDF...' to write the watermarked file locally."
         )
         self.save_pdf_btn.setEnabled(True)
 
     def _on_decryption_failed(self, error_message: str) -> None:
         self.clear_transient_plaintext()
         self._set_state("Decryption failed")
-        self.integrity_label.setText("Integrity Verification: FAILED (no plaintext written)")
+        self.watermark_details_label.setText("Session Watermark: Failed / Discarded")
+        self.integrity_label.setText(
+            "Verification Result: FAILED (unwatermarked or unverified output discarded)"
+        )
         self._show_feedback(error_message, is_error=True)
 
     def _on_worker_finished(self) -> None:
@@ -401,7 +423,7 @@ class ImportPackageScreen(QWidget):
         suggested_path = str(Path.home() / default_name)
         chosen_path, _ = QFileDialog.getSaveFileName(
             self,
-            "Save Verified Decrypted PDF",
+            "Save Verified Watermarked PDF",
             suggested_path,
             "PDF Documents (*.pdf)",
         )
@@ -424,7 +446,7 @@ class ImportPackageScreen(QWidget):
 
         try:
             saved = save_verified_pdf(
-                self._decrypted_result.plaintext_bytes,
+                self._decrypted_result,
                 target,
                 allow_overwrite=allow_overwrite,
             )
@@ -433,15 +455,20 @@ class ImportPackageScreen(QWidget):
                 title=self._decrypted_result.title,
                 original_filename=self._decrypted_result.original_filename,
                 recipient_id=self._decrypted_result.recipient_id,
+                watermark_id=self._decrypted_result.watermark_id_hex,
+                watermark_version=self._decrypted_result.watermark_version,
+                watermark_status=self._decrypted_result.watermark_status,
                 encryption_algorithm=self._decrypted_result.encryption_algorithm,
-                plaintext_sha256=self._decrypted_result.plaintext_sha256,
-                file_size_bytes=self._decrypted_result.file_size_bytes,
+                original_sha256=self._decrypted_result.original_sha256,
+                watermarked_sha256=self._decrypted_result.watermarked_sha256,
+                original_file_size_bytes=self._decrypted_result.original_file_size_bytes,
+                watermarked_file_size_bytes=self._decrypted_result.watermarked_file_size_bytes,
                 saved_path=saved,
                 decrypted_at=self._decrypted_result.verified_at,
             )
             self.clear_transient_plaintext()
             self.decryption_recorded.emit()
-            self._show_feedback(f"Verified PDF saved atomically to: {saved}")
+            self._show_feedback(f"Verified watermarked PDF saved atomically to: {saved}")
         except DestinationExistsError as exc:
             self._show_feedback(str(exc), is_error=True)
         except DesktopError as exc:

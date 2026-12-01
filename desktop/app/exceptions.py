@@ -59,3 +59,7 @@ class DestinationExistsError(PackageSaveError):
 
 class DecryptionCancelledError(PackageError):
     """Raised when the user cancels an in-progress decryption operation."""
+
+
+class WatermarkVerificationError(PackageError):
+    """Raised when session watermark embedding, extraction, or ID verification fails."""

@@ -1,7 +1,8 @@
-"""Decrypted Documents screen displaying metadata-only local decryption history."""
+"""Decrypted Documents screen displaying metadata-only local watermarked history."""
 
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -16,7 +17,9 @@ from desktop.app.ui.widgets import create_card
 
 
 class DecryptedDocumentsScreen(QWidget):
-    """Shows locally completed decryption metadata records (never plaintext bytes)."""
+    """Shows locally completed decryption metadata records (never plaintext or keys)."""
+
+    verify_watermark_requested = Signal()
 
     def __init__(
         self,
@@ -37,13 +40,18 @@ class DecryptedDocumentsScreen(QWidget):
         title_box.addWidget(title)
 
         subtitle = QLabel(
-            "Local history of verified document decryptions. Only non-secret metadata "
-            "and saved file paths are recorded here — never plaintext PDFs or DEKs."
+            "Local history of verified, watermarked document decryptions. This local log is "
+            "metadata-only (not tamper-proof); immutable provenance arrives with the audit ledger."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
         title_box.addWidget(subtitle)
         header_row.addLayout(title_box, stretch=1)
+
+        self.verify_btn = QPushButton("Verify PDF Watermark")
+        self.verify_btn.setObjectName("PrimaryButton")
+        self.verify_btn.clicked.connect(self.verify_watermark_requested.emit)
+        header_row.addWidget(self.verify_btn)
 
         self.clear_btn = QPushButton("Clear History")
         self.clear_btn.setObjectName("SecondaryButton")
@@ -52,8 +60,8 @@ class DecryptedDocumentsScreen(QWidget):
         layout.addLayout(header_row)
 
         self.list_card, self.list_layout = create_card(
-            "Completed Decryption Records",
-            "Verified with AES-256-GCM authentication and SHA-256 digest checks.",
+            "Completed Watermarked Decryption Records",
+            "Verified with AES-256-GCM authentication, SHA-256 integrity, and session watermark round-trip checks.",
         )
         layout.addWidget(self.list_card)
         layout.addStretch()
@@ -73,7 +81,7 @@ class DecryptedDocumentsScreen(QWidget):
         if not entries:
             empty_lbl = QLabel(
                 "No documents have been decrypted locally yet. "
-                "Use 'Import Document Package' to decrypt a VERITAS distribution ZIP."
+                "Use 'Import Document Package' to decrypt and watermark a VERITAS distribution ZIP."
             )
             empty_lbl.setObjectName("MutedText")
             empty_lbl.setWordWrap(True)
@@ -93,8 +101,9 @@ class DecryptedDocumentsScreen(QWidget):
 
             details = QLabel(
                 f"Document ID: {entry.document_id}  |  Recipient ID: {entry.recipient_id}\n"
-                f"Algorithm: {entry.encryption_algorithm}  |  SHA-256: {entry.plaintext_sha256[:24]}...\n"
-                f"Saved To: {entry.saved_path}  |  Verified At: {entry.decrypted_at}"
+                f"Session Watermark ID: {entry.watermark_id}  (v{entry.watermark_version} · {entry.watermark_status})\n"
+                f"Original SHA-256: {entry.original_sha256[:20]}...  |  Watermarked SHA-256: {entry.watermarked_sha256[:20]}...\n"
+                f"Saved To: {entry.saved_path}  |  Decrypted At: {entry.decrypted_at}"
             )
             details.setObjectName("MonoValue")
             details.setWordWrap(True)

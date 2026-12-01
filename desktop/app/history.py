@@ -1,4 +1,4 @@
-"""Metadata-only local history of completed recipient document decryptions."""
+"""Metadata-only local history of completed watermarked recipient decryptions."""
 
 from __future__ import annotations
 
@@ -14,22 +14,46 @@ from desktop.app.config import DesktopConfig
 
 @dataclass(frozen=True)
 class DecryptionHistoryEntry:
-    """Non-secret metadata record for a locally decrypted and verified PDF."""
+    """Non-secret metadata record for a locally decrypted and watermarked PDF.
+
+    Structured so later milestones can construct a canonical ML-DSA-65-signed
+    decryption provenance event. Note: this local file is not tamper-proof;
+    tamper-evident persistence arrives with the 4-node audit ledger.
+    """
 
     record_id: str
     document_id: str
     title: str
     original_filename: str
     recipient_id: str
+    watermark_id: str
+    watermark_version: int
+    watermark_status: str
     encryption_algorithm: str
-    plaintext_sha256: str
-    file_size_bytes: int
+    original_sha256: str
+    watermarked_sha256: str
+    original_file_size_bytes: int
+    watermarked_file_size_bytes: int
     saved_path: str
     decrypted_at: str
 
+    def to_canonical_provenance_dict(self) -> dict[str, Any]:
+        """Convert to a deterministic dictionary ready for future ML-DSA-65 signing."""
+        return {
+            "record_id": self.record_id,
+            "document_id": self.document_id,
+            "recipient_id": self.recipient_id,
+            "watermark_id": self.watermark_id,
+            "watermark_version": self.watermark_version,
+            "watermark_status": self.watermark_status,
+            "original_sha256": self.original_sha256,
+            "watermarked_sha256": self.watermarked_sha256,
+            "decrypted_at": self.decrypted_at,
+        }
+
 
 class DecryptionHistoryStore:
-    """Persists metadata-only decryption records locally (never stores plaintext or DEKs)."""
+    """Persists metadata-only decryption records locally (never stores plaintext or keys)."""
 
     def __init__(self, config: DesktopConfig | None = None) -> None:
         self.config = config or DesktopConfig()
@@ -61,9 +85,14 @@ class DecryptionHistoryStore:
                         title=str(item["title"]),
                         original_filename=str(item["original_filename"]),
                         recipient_id=str(item["recipient_id"]),
+                        watermark_id=str(item["watermark_id"]),
+                        watermark_version=int(item["watermark_version"]),
+                        watermark_status=str(item["watermark_status"]),
                         encryption_algorithm=str(item["encryption_algorithm"]),
-                        plaintext_sha256=str(item["plaintext_sha256"]),
-                        file_size_bytes=int(item["file_size_bytes"]),
+                        original_sha256=str(item["original_sha256"]),
+                        watermarked_sha256=str(item["watermarked_sha256"]),
+                        original_file_size_bytes=int(item["original_file_size_bytes"]),
+                        watermarked_file_size_bytes=int(item["watermarked_file_size_bytes"]),
                         saved_path=str(item["saved_path"]),
                         decrypted_at=str(item["decrypted_at"]),
                     )
@@ -79,9 +108,14 @@ class DecryptionHistoryStore:
         title: str,
         original_filename: str,
         recipient_id: str,
+        watermark_id: str,
+        watermark_version: int,
+        watermark_status: str,
         encryption_algorithm: str,
-        plaintext_sha256: str,
-        file_size_bytes: int,
+        original_sha256: str,
+        watermarked_sha256: str,
+        original_file_size_bytes: int,
+        watermarked_file_size_bytes: int,
         saved_path: Path,
         decrypted_at: str,
     ) -> DecryptionHistoryEntry:
@@ -93,9 +127,14 @@ class DecryptionHistoryStore:
             title=title,
             original_filename=original_filename,
             recipient_id=recipient_id,
+            watermark_id=watermark_id,
+            watermark_version=watermark_version,
+            watermark_status=watermark_status,
             encryption_algorithm=encryption_algorithm,
-            plaintext_sha256=plaintext_sha256,
-            file_size_bytes=file_size_bytes,
+            original_sha256=original_sha256,
+            watermarked_sha256=watermarked_sha256,
+            original_file_size_bytes=original_file_size_bytes,
+            watermarked_file_size_bytes=watermarked_file_size_bytes,
             saved_path=str(saved_path),
             decrypted_at=decrypted_at,
         )

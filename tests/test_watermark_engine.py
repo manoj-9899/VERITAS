@@ -11,10 +11,15 @@ import pymupdf
 import pytest
 
 from watermark_engine import (
+    HMAC_TAG_BYTES,
     InvalidPDFError,
     InvalidPayloadError,
     PAYLOAD_BYTE_LENGTH,
+    PAYLOAD_BYTE_LENGTH_V1,
+    PAYLOAD_VERSION,
+    PAYLOAD_VERSION_V1,
     ResourceLimitError,
+    UnsupportedWatermarkVersionError,
     WatermarkAuthenticationError,
     WatermarkEmbedError,
     create_watermark_payload,
@@ -24,7 +29,12 @@ from watermark_engine import (
     serialize_payload,
     validate_watermark_payload,
 )
-from watermark_engine.ecc import CODED_BIT_COUNT, decode_payload_bits, encode_payload_bits
+from watermark_engine.ecc import (
+    CODED_BIT_COUNT,
+    CODED_BIT_COUNT_V1,
+    decode_payload_bits,
+    encode_payload_bits,
+)
 
 
 def _make_sample_pdf(
@@ -111,12 +121,27 @@ def test_payload_creation_uniqueness_and_roundtrip() -> None:
 
     payload = create_watermark_payload(auth_key=auth_key)
     raw = serialize_payload(payload)
-    assert len(raw) == PAYLOAD_BYTE_LENGTH
+    assert len(raw) == PAYLOAD_BYTE_LENGTH == 40
+    assert payload.version == PAYLOAD_VERSION == 2
+    assert len(payload.hmac_tag) == HMAC_TAG_BYTES == 16
 
     parsed = parse_payload(raw)
     assert parsed == payload
     validated = validate_watermark_payload(raw, auth_key=auth_key)
     assert validated.watermark_id == payload.watermark_id
+
+    # Version-aware legacy v1 (32-byte) payload roundtrip
+    v1_payload = create_watermark_payload(auth_key=auth_key, version=PAYLOAD_VERSION_V1)
+    v1_raw = serialize_payload(v1_payload)
+    assert len(v1_raw) == PAYLOAD_BYTE_LENGTH_V1 == 32
+    assert parse_payload(v1_raw) == v1_payload
+    assert validate_watermark_payload(v1_raw, auth_key=auth_key) == v1_payload
+
+    # Unsupported version rejected explicitly
+    bad_ver = bytearray(raw)
+    bad_ver[2] = 99
+    with pytest.raises(UnsupportedWatermarkVersionError):
+        parse_payload(bytes(bad_ver))
 
     # Unkeyed payload roundtrip
     unkeyed = create_watermark_payload()
@@ -153,16 +178,22 @@ def test_ecc_hamming_interleaver_corrects_burst_and_single_bit_errors() -> None:
     payload = create_watermark_payload(auth_key=secrets.token_bytes(32))
     raw = serialize_payload(payload)
     coded = encode_payload_bits(raw)
-    assert coded.size == CODED_BIT_COUNT
+    assert coded.size == CODED_BIT_COUNT == 560
 
-    # Flip 1 bit inside every 64-bit interleaved stride (64 distinct codewords)
+    # Flip 1 bit inside every 80-bit interleaved stride (80 distinct codewords)
     noisy = coded.copy()
-    for cw_idx in range(64):
+    for cw_idx in range(80):
         noisy[cw_idx] ^= 1
 
     recovered, corrected = decode_payload_bits(noisy)
-    assert corrected == 64
+    assert corrected == 80
     assert recovered == raw
+
+    # Legacy v1 (448-bit) ECC compatibility
+    v1_raw = serialize_payload(create_watermark_payload(version=PAYLOAD_VERSION_V1))
+    v1_coded = encode_payload_bits(v1_raw)
+    assert v1_coded.size == CODED_BIT_COUNT_V1 == 448
+    assert decode_payload_bits(v1_coded)[0] == v1_raw
 
 
 # --- PDF Embed, Extract, Metadata & Safety tests ---

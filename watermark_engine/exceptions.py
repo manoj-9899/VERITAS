@@ -9,6 +9,10 @@ class InvalidPayloadError(WatermarkError):
     """Raised when a watermark payload is malformed, truncated, or fails checksum."""
 
 
+class UnsupportedWatermarkVersionError(InvalidPayloadError):
+    """Raised when a watermark payload carries an unsupported format version."""
+
+
 class WatermarkAuthenticationError(WatermarkError):
     """Raised when HMAC-SHA256 authentication of a watermark payload fails."""
 

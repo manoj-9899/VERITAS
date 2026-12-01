@@ -5,10 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from watermark_engine.exceptions import InvalidPayloadError, WatermarkAuthenticationError
+from watermark_engine.exceptions import (
+    InvalidPayloadError,
+    UnsupportedWatermarkVersionError,
+    WatermarkAuthenticationError,
+)
 from watermark_engine.payload import PAYLOAD_MAGIC, WatermarkPayload, validate_watermark_payload
 
-ExtractionStatus = Literal["EXTRACTED", "NOT_FOUND", "CORRUPTED", "AUTH_FAILED"]
+ExtractionStatus = Literal[
+    "EXTRACTED",
+    "NOT_FOUND",
+    "CORRUPTED",
+    "AUTH_FAILED",
+    "UNSUPPORTED_VERSION",
+]
 
 
 @dataclass(frozen=True)
@@ -18,6 +28,7 @@ class WatermarkExtractionResult:
     status: ExtractionStatus
     payload: WatermarkPayload | None
     watermark_id_hex: str | None
+    payload_version: int | None
     authenticated: bool
     confidence: float
     bit_agreement_ratio: float
@@ -49,6 +60,7 @@ def evaluate_extracted_bytes(
             status="NOT_FOUND",
             payload=None,
             watermark_id_hex=None,
+            payload_version=None,
             authenticated=False,
             confidence=round(confidence, 4),
             bit_agreement_ratio=round(bit_agreement_ratio, 4),
@@ -68,6 +80,7 @@ def evaluate_extracted_bytes(
                 status="CORRUPTED",
                 payload=None,
                 watermark_id_hex=None,
+                payload_version=payload.version,
                 authenticated=False,
                 confidence=round(confidence, 4),
                 bit_agreement_ratio=round(bit_agreement_ratio, 4),
@@ -79,6 +92,7 @@ def evaluate_extracted_bytes(
             status="EXTRACTED",
             payload=payload,
             watermark_id_hex=payload.watermark_id_hex,
+            payload_version=payload.version,
             authenticated=payload.authenticated and (auth_key is not None),
             confidence=round(confidence, 4),
             bit_agreement_ratio=round(bit_agreement_ratio, 4),
@@ -86,11 +100,25 @@ def evaluate_extracted_bytes(
             pages_analyzed=pages_analyzed,
             message="Watermark extracted and validated successfully.",
         )
+    except UnsupportedWatermarkVersionError as exc:
+        return WatermarkExtractionResult(
+            status="UNSUPPORTED_VERSION",
+            payload=None,
+            watermark_id_hex=None,
+            payload_version=int(decoded_bytes[2]) if len(decoded_bytes) > 2 else None,
+            authenticated=False,
+            confidence=round(confidence, 4),
+            bit_agreement_ratio=round(bit_agreement_ratio, 4),
+            ecc_corrected_bits=ecc_corrected_bits,
+            pages_analyzed=pages_analyzed,
+            message=str(exc),
+        )
     except WatermarkAuthenticationError as exc:
         return WatermarkExtractionResult(
             status="AUTH_FAILED",
             payload=None,
             watermark_id_hex=None,
+            payload_version=int(decoded_bytes[2]) if len(decoded_bytes) > 2 else None,
             authenticated=False,
             confidence=round(confidence, 4),
             bit_agreement_ratio=round(bit_agreement_ratio, 4),
@@ -104,6 +132,7 @@ def evaluate_extracted_bytes(
                 status="CORRUPTED",
                 payload=None,
                 watermark_id_hex=None,
+                payload_version=None,
                 authenticated=False,
                 confidence=round(confidence, 4),
                 bit_agreement_ratio=round(bit_agreement_ratio, 4),
@@ -115,6 +144,7 @@ def evaluate_extracted_bytes(
             status="NOT_FOUND",
             payload=None,
             watermark_id_hex=None,
+            payload_version=None,
             authenticated=False,
             confidence=round(confidence, 4),
             bit_agreement_ratio=round(bit_agreement_ratio, 4),

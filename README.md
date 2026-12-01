@@ -18,8 +18,9 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 5, Prompt 2 (Implemented):** Integrated session watermarking and extraction verification into recipient desktop decryption (`desktop/`), with local PDF watermark verification UI (`Verify Watermark`) and canonical-ready metadata-only decryption history.
 - **Milestone 6, Prompt 1 (Implemented):** Canonical `DECRYPTION_PROVENANCE` event schema (`shared/provenance.py`), recipient `ML-DSA-65` local provenance signing & `0600` offline outbox (`desktop/app/provenance_outbox.py`), portable signed JSON export, and backend signature verification + `pending_ledger` storage (`POST /api/provenance`, `GET /api/provenance`).
 - **Milestone 6, Prompt 2 (Implemented):** Four-validator `3-of-4` ML-DSA-65 threshold-signed replicated append-only ledger (`ledger/`, `shared/ledger.py`) with independent per-node SQLite chains, durable per-height voting locks, signed registry snapshot verification, offline node catch-up, tamper detection, backend coordinator routes (`/api/ledger/*`), and `scripts/init_validators.sh` / `start_validators.sh` / `stop_validators.sh`.
+- **Milestone 7, Prompt 1 (Implemented):** Backend forensic leak attribution engine (`backend/app/services/attribution_service.py`, `/api/investigations/attribute`, `/api/investigations/{report_id}`, `/api/investigations/{report_id}/evidence`) performing in-memory PDF intake, DCT watermark extraction, ML-DSA-65 provenance verification, independent 3-of-4 ledger proof verification, and canonical `report_hash` metadata-only reporting.
 - **Upcoming Milestones:**
-  1. Forensic leak investigation console.
+  1. Web console investigator UI & final end-to-end polish.
 
 ---
 
@@ -134,5 +135,6 @@ npm --prefix frontend run build
 - [Forensic PDF Watermarking Engine](docs/forensic_watermarking.md)
 - [Decryption Provenance & ML-DSA-65 Signing](docs/decryption_provenance.md)
 - [Replicated 4-Validator Provenance Ledger](docs/replicated_ledger.md)
+- [Forensic Leak Attribution Engine](docs/forensic_attribution.md)
 - [Threat Model & Limitations](docs/threat_model.md)
 - [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

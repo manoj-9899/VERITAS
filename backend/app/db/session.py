@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+import os
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event
@@ -12,14 +13,17 @@ from backend.app.core.config import Settings, get_settings
 
 
 def _ensure_sqlite_directory(database_url: str, fallback_path: Path | None = None) -> None:
-    """Create parent directory for file-backed SQLite databases if needed."""
+    """Create parent directory for file-backed SQLite databases with owner-only permissions."""
     if database_url.startswith("sqlite:///"):
         raw_path = database_url.removeprefix("sqlite:///")
         if raw_path and raw_path != ":memory:":
-            Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
+            parent = Path(raw_path).parent
+            parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(parent, 0o700)
             return
     if fallback_path is not None:
         fallback_path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(fallback_path.parent, 0o700)
 
 
 def build_engine(database_url: str, fallback_path: Path | None = None) -> Engine:

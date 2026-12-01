@@ -71,10 +71,11 @@ export function SettingsPage({ connectionState, healthData }) {
 
           <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
             <dt className="text-xs font-medium text-slate-400">
-              Security Policy Controls
+              Security Policy &amp; Binding
             </dt>
             <dd className="mt-1 text-sm text-slate-300">
-              Validator quorum &amp; key policy settings coming in Milestones 4–7.
+              Services bound strictly to 127.0.0.1 with 3-of-4 ML-DSA-65 ledger quorum and
+              metadata-only investigation retention.
             </dd>
           </div>
         </dl>

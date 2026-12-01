@@ -1,7 +1,7 @@
 import { Clock3, ShieldCheck } from "lucide-react";
 
 /**
- * Honest empty state for recent audit & provenance events until later milestones.
+ * Summary panel directing operators to live forensic and API audit endpoints.
  */
 export function RecentActivityPanel() {
   return (
@@ -17,10 +17,10 @@ export function RecentActivityPanel() {
               id="recent-activity-heading"
               className="text-base font-semibold text-slate-100"
             >
-              Recent Activity
+              Operational Endpoints
             </h2>
           </div>
-          <span className="font-mono text-xs text-slate-400">Audit Feed</span>
+          <span className="font-mono text-xs text-slate-400">Audit &amp; Forensics</span>
         </div>
 
         <div className="mt-6 rounded-lg border border-dashed border-slate-700/80 bg-slate-950/50 px-5 py-8 text-center">
@@ -28,18 +28,18 @@ export function RecentActivityPanel() {
             <ShieldCheck aria-hidden="true" className="h-5 w-5" />
           </div>
           <h3 className="mt-3 text-sm font-semibold text-slate-200">
-            No Activity Recorded Yet
+            Live Cryptographic &amp; Ledger APIs Active
           </h3>
           <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-slate-400">
-            Document registrations, recipient key envelopes, and ML-DSA-65
-            decryption provenance events will appear here once Milestones 2–5
-            are implemented.
+            Use the Investigator Console to run leak attributions and inspect
+            ledger quorum proofs, or explore all backend REST routes via the
+            local OpenAPI documentation.
           </p>
         </div>
       </div>
 
       <p className="mt-5 border-t border-slate-800/80 pt-3 font-mono text-[11px] text-slate-500">
-        Integrity policy: unimplemented events are never simulated.
+        Integrity policy: provenance and validator records are never simulated.
       </p>
     </section>
   );

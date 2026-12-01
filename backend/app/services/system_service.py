@@ -50,7 +50,7 @@ def get_system_health(db: Session, settings: Settings) -> SystemHealthResponse:
 
 
 def get_system_info(settings: Settings) -> SystemInfoResponse:
-    """Return honest subsystem readiness metadata without fabricated metrics."""
+    """Return honest subsystem readiness metadata reflecting implemented prototype modules."""
     modules = [
         ModuleReadiness(
             key="foundation",
@@ -62,30 +62,37 @@ def get_system_info(settings: Settings) -> SystemInfoResponse:
         ModuleReadiness(
             key="crypto",
             name="Post-Quantum Crypto Engine",
-            status="coming_soon",
-            milestone="Milestone 2",
-            description="AES-256-GCM encryption, ML-KEM-768 key envelopes, and ML-DSA-65 signatures.",
+            status="active",
+            milestone="Milestone 2–3",
+            description="AES-256-GCM single-ciphertext storage, ML-KEM-768 key envelopes, HKDF-SHA256, and ML-DSA-65 signatures.",
         ),
         ModuleReadiness(
             key="watermark",
             name="Forensic Watermark Engine",
-            status="coming_soon",
-            milestone="Milestone 3",
-            description="Per-session invisible PDF watermarking and extraction.",
-        ),
-        ModuleReadiness(
-            key="ledger",
-            name="4-Node Audit Ledger",
-            status="coming_soon",
-            milestone="Milestone 4",
-            description="Hash-chained local validator nodes with 3-of-4 signature quorum.",
+            status="active",
+            milestone="Milestone 5",
+            description="Unkeyed CSPRNG v2 session watermarking via 2D DCT and Hamming(7,4) ECC.",
         ),
         ModuleReadiness(
             key="desktop",
             name="Recipient Desktop Client",
-            status="coming_soon",
-            milestone="Milestone 5",
-            description="PySide6 local decryption, session watermarking, and provenance signing.",
+            status="active",
+            milestone="Milestone 4–6",
+            description="PySide6 offline key vault (Argon2id), verified decryption, mandatory watermarking, and ML-DSA-65 provenance outbox.",
+        ),
+        ModuleReadiness(
+            key="ledger",
+            name="4-Node Audit Ledger",
+            status="active",
+            milestone="Milestone 6",
+            description="Four independent localhost validator processes enforcing per-height vote locks and 3-of-4 ML-DSA-65 certificates.",
+        ),
+        ModuleReadiness(
+            key="attribution",
+            name="Forensic Attribution & Console",
+            status="active",
+            milestone="Milestone 7",
+            description="In-memory leaked PDF inspection linking watermarks, ML-DSA-65 provenance, and 3-of-4 ledger proofs.",
         ),
     ]
 

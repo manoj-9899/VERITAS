@@ -1,0 +1,17 @@
+# VERITAS Python Runtime & Test Dependencies (Ubuntu Linux + Python 3.12 + liboqs 0.16.0)
+fastapi>=0.165.0
+uvicorn>=0.55.0
+sqlalchemy>=2.1.9
+pydantic>=2.14.4
+python-dotenv>=1.2.4
+python-multipart>=0.0.34
+cryptography>=50.0.2
+liboqs-python>=0.16.0.2
+argon2-cffi>=25.1.0
+PySide6>=6.12.1
+pymupdf>=2.2
+opencv-python-headless>=5.1.0.95
+numpy>=2.5.5
+httpx>=0.29.0
+anyio>=4.16.0
+pytest>=9.2.0

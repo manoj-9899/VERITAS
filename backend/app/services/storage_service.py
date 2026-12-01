@@ -23,6 +23,10 @@ class EncryptedStorageService:
     def __init__(self, base_dir: Path) -> None:
         self.base_dir = base_dir.resolve()
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.base_dir, 0o700)
+        except OSError:
+            pass
 
     def resolve_safe_path(self, storage_filename: str) -> Path:
         """Validate a server-generated UUID filename and confine it to base_dir."""
@@ -83,6 +87,10 @@ class EncryptedStorageService:
 
             os.replace(tmp_path, dest_path)
             tmp_path = None
+            try:
+                os.chmod(dest_path, 0o600)
+            except OSError:
+                pass
             return storage_filename, dest_path
         except VeritasAPIError:
             raise

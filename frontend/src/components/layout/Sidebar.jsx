@@ -124,7 +124,7 @@ export function Sidebar({ onNavigate, onCloseMobile, showCloseButton = false }) 
             <span>Offline-First Runtime</span>
           </div>
           <p className="mt-1 font-mono text-[11px] text-slate-500">
-            Milestone 1 · v0.1.0
+            Local Prototype · v0.1.0
           </p>
         </div>
       </div>

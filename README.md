@@ -12,10 +12,11 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 - **Milestone 2 (Implemented):** Real post-quantum & symmetric cryptographic engine (`crypto_engine/`) using `AES-256-GCM`, `HKDF-SHA256`, `SHA-256`, `ML-KEM-768`, and `ML-DSA-65`.
 - **Milestone 3, Prompt 1 (Implemented):** Recipient management REST API (`/api/recipients`), `ML-KEM-768` / `ML-DSA-65` public-key validation & fingerprinting, revocation enforcement, and SQLAlchemy `Recipient` + prepared `Document` models.
 - **Milestone 3, Prompt 2 (Implemented):** Single-ciphertext `AES-256-GCM` document upload & encryption, per-recipient `ML-KEM-768` key-envelope sealing, atomic local ciphertext storage (`storage/encrypted_documents/`), `/api/documents` REST endpoints, and downloadable per-recipient ZIP packages.
+- **Milestone 4, Prompt 1 (Implemented):** PySide6 Recipient Desktop Application (`desktop/`) with offline `ML-KEM-768` + `ML-DSA-65` key generation, `Argon2id` + `AES-256-GCM` local encrypted key vault, lock/auto-lock lifecycle, and public identity JSON export.
 - **Upcoming Milestones:**
-  1. Per-session invisible PDF watermarking via PyMuPDF, OpenCV, and NumPy (`watermark_engine/`).
-  2. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
-  3. PySide6 recipient desktop application for local decryption & provenance signing (`desktop/`).
+  1. Desktop document package import & local decryption (`desktop/`).
+  2. Per-session invisible PDF watermarking via PyMuPDF, OpenCV, and NumPy (`watermark_engine/`).
+  3. 4-node replicated local audit ledger with 3-of-4 ML-DSA-65 validator signatures (`ledger/`).
   4. Forensic leak investigation & signature verification console.
 
 ---
@@ -26,7 +27,7 @@ VERITAS is an **offline-first secure document distribution and forensic attribut
 | --- | --- |
 | Web Admin & Investigation UI | React, Vite, JavaScript, Tailwind CSS, React Router, Axios, Lucide React |
 | Backend API & Persistence | Python 3.12, FastAPI, SQLite, SQLAlchemy |
-| Recipient Desktop Client *(Planned)* | Python, PySide6 |
+| Recipient Desktop Client | Python 3.12, PySide6, Argon2id (`argon2-cffi`), `crypto_engine` |
 | Cryptography *(Planned)* | `cryptography` (AES-256-GCM, HKDF, SHA-256, Scrypt), `liboqs` / `liboqs-python` (ML-KEM-768, ML-DSA-65) |
 | PDF & Watermarking *(Planned)* | PyMuPDF (`pymupdf`), OpenCV (`opencv-python-headless`), NumPy |
 | Testing | Pytest, HTTPX |
@@ -97,7 +98,15 @@ curl http://127.0.0.1:8000/api/system/health
 npm --prefix frontend run dev
 ```
 
-### 5. Local URLs
+### 5. Start the Recipient Desktop Client (Terminal 3)
+
+```bash
+./scripts/start_desktop.sh
+# or:
+.venv/bin/python -m desktop.main
+```
+
+### 6. Local URLs
 
 - **Frontend Security Console:** `http://127.0.0.1:5173`
 - **Backend API Root:** `http://127.0.0.1:8000`
@@ -119,5 +128,6 @@ npm --prefix frontend run build
 - [Cryptographic Design](docs/cryptographic_design.md)
 - [Recipient Management & Database Foundation](docs/recipient_management.md)
 - [Encrypted Document Distribution](docs/document_distribution.md)
+- [Recipient Desktop & Secure Key Vault](docs/recipient_desktop.md)
 - [Threat Model & Limitations](docs/threat_model.md)
 - [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

@@ -1,0 +1,51 @@
+"""Local per-user Linux configuration and storage paths for VERITAS Desktop."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+APP_NAME = "VERITAS"
+APP_SUBTITLE = "Recipient Key & Decryption Client"
+APP_VERSION = "0.1.0"
+DEFAULT_DIR_NAME = "veritas-desktop"
+VAULT_FILENAME = "identity_vault.json"
+
+
+def default_linux_data_dir() -> Path:
+    """Resolve the per-user XDG application data directory outside the repository."""
+    xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
+    if xdg_data_home:
+        base = Path(xdg_data_home).expanduser()
+    else:
+        base = Path.home() / ".local" / "share"
+    return (base / DEFAULT_DIR_NAME).resolve()
+
+
+@dataclass(frozen=True)
+class DesktopConfig:
+    """Runtime configuration for local desktop storage paths."""
+
+    app_name: str = APP_NAME
+    app_subtitle: str = APP_SUBTITLE
+    app_version: str = APP_VERSION
+    data_dir: Path | None = None
+
+    @property
+    def resolved_data_dir(self) -> Path:
+        return (self.data_dir or default_linux_data_dir()).resolve()
+
+    @property
+    def vault_path(self) -> Path:
+        return self.resolved_data_dir / VAULT_FILENAME
+
+    def ensure_secure_data_dir(self) -> Path:
+        """Create the local vault directory with owner-only permissions (0700)."""
+        target = self.resolved_data_dir
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(target, 0o700)
+        except OSError:
+            pass
+        return target

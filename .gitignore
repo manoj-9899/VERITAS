@@ -50,6 +50,10 @@ pnpm-debug.log*
 *.sk
 *.priv
 *.secret
+*.vault
+*.vault.json
+identity_vault.json
+veritas_public_identity.json
 secrets/
 keys/
 keystores/

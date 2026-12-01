@@ -1,0 +1,383 @@
+"""Automated tests for recipient management, key validation, revocation, and DB constraints."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+import pytest
+from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
+
+from backend.app.core.config import Settings
+from backend.app.db.init_db import init_db
+from backend.app.db.session import build_engine, create_session_factory, get_db
+from backend.app.main import create_app
+from backend.app.models.document import Document
+from backend.app.models.recipient import Recipient
+from backend.app.services.recipient_service import ensure_recipient_eligible_for_distribution
+from backend.app.core.exceptions import VeritasAPIError
+from crypto_engine.hashing import public_key_fingerprint
+from crypto_engine.kem import generate_kem_keypair
+from crypto_engine.signatures import generate_signing_keypair
+
+
+def _build_test_context(tmp_path: Path):
+    """Create an isolated FastAPI app and SQLite session factory for recipient tests."""
+    db_file = tmp_path / "storage" / "database" / "veritas_recipients_test.db"
+    settings = Settings(
+        app_name="VERITAS",
+        app_full_name="Verified Encrypted Records, Immutable Tracking & Attribution System",
+        app_version="0.1.0",
+        mode="offline",
+        environment="test",
+        host="127.0.0.1",
+        port=8000,
+        database_path=db_file,
+        database_url=f"sqlite:///{db_file.as_posix()}",
+        cors_origins=("http://127.0.0.1:5173",),
+    )
+    engine = build_engine(settings.database_url, fallback_path=db_file)
+    session_factory = create_session_factory(engine)
+    init_db(db_engine=engine, session_factory=session_factory, settings=settings)
+
+    app = create_app(custom_settings=settings)
+
+    def override_get_db():
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    return app, engine, session_factory
+
+
+def _make_registration_payload(
+    code: str = "REC-001",
+    full_name: str = "Alice Mercer",
+    email: str | None = "alice@veritas.local",
+    department: str | None = "Security Engineering",
+    designation: str | None = "Lead Analyst",
+) -> tuple[dict, bytes, bytes]:
+    kem_kp = generate_kem_keypair()
+    dsa_kp = generate_signing_keypair()
+    payload = {
+        "recipient_code": code,
+        "full_name": full_name,
+        "email": email,
+        "department": department,
+        "designation": designation,
+        "kem_algorithm": "ML-KEM-768",
+        "kem_public_key_b64": base64.b64encode(kem_kp.public_key).decode("ascii"),
+        "dsa_algorithm": "ML-DSA-65",
+        "dsa_public_key_b64": base64.b64encode(dsa_kp.public_key).decode("ascii"),
+    }
+    return payload, kem_kp.public_key, dsa_kp.public_key
+
+
+def _request(app, method: str, url: str, **kwargs) -> httpx.Response:
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as client:
+            return await client.request(method, url, **kwargs)
+
+    return asyncio.run(_run())
+
+
+def test_register_recipient_and_verify_fingerprints_and_key_info(tmp_path: Path) -> None:
+    app, engine, _ = _build_test_context(tmp_path)
+    try:
+        payload, kem_pk, dsa_pk = _make_registration_payload()
+        resp = _request(app, "POST", "/api/recipients", json=payload)
+        assert resp.status_code == 201
+        data = resp.json()
+
+        assert data["recipient_code"] == "REC-001"
+        assert data["full_name"] == "Alice Mercer"
+        assert data["email"] == "alice@veritas.local"
+        assert data["status"] == "active"
+        assert data["eligible_for_distribution"] is True
+        assert data["kem_algorithm"] == "ML-KEM-768"
+        assert data["dsa_algorithm"] == "ML-DSA-65"
+        assert data["kem_key_fingerprint"] == public_key_fingerprint(kem_pk)
+        assert data["dsa_key_fingerprint"] == public_key_fingerprint(dsa_pk)
+
+        key_info_resp = _request(
+            app, "GET", f"/api/recipients/{data['id']}/key-info"
+        )
+        assert key_info_resp.status_code == 200
+        key_info = key_info_resp.json()
+        assert key_info["kem_public_key_bytes"] == 1184
+        assert key_info["dsa_public_key_bytes"] == 1952
+        assert key_info["kem_key_fingerprint"] == public_key_fingerprint(kem_pk)
+        assert key_info["dsa_key_fingerprint"] == public_key_fingerprint(dsa_pk)
+        assert key_info["eligible_for_distribution"] is True
+    finally:
+        engine.dispose()
+
+
+def test_invalid_public_keys_are_rejected(tmp_path: Path) -> None:
+    app, engine, _ = _build_test_context(tmp_path)
+    try:
+        # Wrong ML-KEM public key size
+        bad_kem, _, _ = _make_registration_payload(code="REC-BAD-KEM")
+        bad_kem["kem_public_key_b64"] = base64.b64encode(b"too-short").decode("ascii")
+        resp = _request(app, "POST", "/api/recipients", json=bad_kem)
+        assert resp.status_code == 422
+        assert resp.json()["error"]["code"] == "INVALID_PUBLIC_KEY"
+
+        # Wrong ML-DSA public key size
+        bad_dsa, _, _ = _make_registration_payload(
+            code="REC-BAD-DSA", email="dsa@veritas.local"
+        )
+        bad_dsa["dsa_public_key_b64"] = base64.b64encode(b"x" * 64).decode("ascii")
+        resp = _request(app, "POST", "/api/recipients", json=bad_dsa)
+        assert resp.status_code == 422
+        assert resp.json()["error"]["code"] == "INVALID_PUBLIC_KEY"
+
+        # Unsupported algorithm identifier
+        bad_alg, _, _ = _make_registration_payload(
+            code="REC-BAD-ALG", email="alg@veritas.local"
+        )
+        bad_alg["kem_algorithm"] = "RSA-2048"
+        resp = _request(app, "POST", "/api/recipients", json=bad_alg)
+        assert resp.status_code == 422
+        assert resp.json()["error"]["code"] == "UNSUPPORTED_KEY_ALGORITHM"
+
+        # Malformed base64
+        bad_b64, _, _ = _make_registration_payload(
+            code="REC-BAD-B64", email="b64@veritas.local"
+        )
+        bad_b64["dsa_public_key_b64"] = "%%%not-base64%%%"
+        resp = _request(app, "POST", "/api/recipients", json=bad_b64)
+        assert resp.status_code == 422
+        assert resp.json()["error"]["code"] == "INVALID_PUBLIC_KEY"
+    finally:
+        engine.dispose()
+
+
+def test_duplicate_code_and_duplicate_email_rejected(tmp_path: Path) -> None:
+    app, engine, _ = _build_test_context(tmp_path)
+    try:
+        p1, _, _ = _make_registration_payload(code="REC-100", email="dup@veritas.local")
+        assert _request(app, "POST", "/api/recipients", json=p1).status_code == 201
+
+        # Duplicate recipient_code
+        p2, _, _ = _make_registration_payload(code="REC-100", email="other@veritas.local")
+        r2 = _request(app, "POST", "/api/recipients", json=p2)
+        assert r2.status_code == 409
+        assert r2.json()["error"]["code"] == "DUPLICATE_RECIPIENT_CODE"
+
+        # Duplicate email (case-insensitive normalization)
+        p3, _, _ = _make_registration_payload(code="REC-101", email="DUP@veritas.local")
+        r3 = _request(app, "POST", "/api/recipients", json=p3)
+        assert r3.status_code == 409
+        assert r3.json()["error"]["code"] == "DUPLICATE_EMAIL"
+
+        # Multiple recipients without email should succeed
+        p4, _, _ = _make_registration_payload(code="REC-102", email=None)
+        p5, _, _ = _make_registration_payload(code="REC-103", email=None)
+        assert _request(app, "POST", "/api/recipients", json=p4).status_code == 201
+        assert _request(app, "POST", "/api/recipients", json=p5).status_code == 201
+    finally:
+        engine.dispose()
+
+
+def test_list_pagination_search_filtering_and_detail_retrieval(tmp_path: Path) -> None:
+    app, engine, _ = _build_test_context(tmp_path)
+    try:
+        entries = [
+            ("REC-A", "Alice Johnson", "alice@corp.local", "Forensics"),
+            ("REC-B", "Bob Vance", "bob@corp.local", "Cryptography"),
+            ("REC-C", "Charlie Day", "charlie@corp.local", "Forensics"),
+        ]
+        created_ids = []
+        for code, name, mail, dept in entries:
+            p, _, _ = _make_registration_payload(
+                code=code, full_name=name, email=mail, department=dept
+            )
+            r = _request(app, "POST", "/api/recipients", json=p)
+            assert r.status_code == 201
+            created_ids.append(r.json()["id"])
+
+        # Mark REC-B inactive
+        patch_r = _request(
+            app, "PATCH", f"/api/recipients/{created_ids[1]}", json={"status": "inactive"}
+        )
+        assert patch_r.status_code == 200
+
+        # Pagination
+        page1 = _request(app, "GET", "/api/recipients?page=1&page_size=2")
+        assert page1.status_code == 200
+        body1 = page1.json()
+        assert body1["total"] == 3
+        assert body1["total_pages"] == 2
+        assert len(body1["items"]) == 2
+
+        # Search
+        search_r = _request(app, "GET", "/api/recipients?search=Forensics")
+        assert search_r.status_code == 200
+        assert search_r.json()["total"] == 2
+
+        # Status filtering
+        inactive_r = _request(app, "GET", "/api/recipients?status=inactive")
+        assert inactive_r.status_code == 200
+        assert inactive_r.json()["total"] == 1
+        assert inactive_r.json()["items"][0]["recipient_code"] == "REC-B"
+
+        # Detail retrieval & missing/invalid UUID handling
+        detail_r = _request(app, "GET", f"/api/recipients/{created_ids[0]}")
+        assert detail_r.status_code == 200
+        assert detail_r.json()["recipient_code"] == "REC-A"
+
+        assert _request(app, "GET", "/api/recipients/not-a-uuid").status_code == 422
+        assert (
+            _request(
+                app, "GET", "/api/recipients/00000000-0000-0000-0000-000000000000"
+            ).status_code
+            == 404
+        )
+    finally:
+        engine.dispose()
+
+
+def test_profile_update_revocation_and_eligibility_rejection(tmp_path: Path) -> None:
+    app, engine, session_factory = _build_test_context(tmp_path)
+    try:
+        p, _, _ = _make_registration_payload(code="REC-REV", email="rev@veritas.local")
+        created = _request(app, "POST", "/api/recipients", json=p).json()
+        rid = created["id"]
+
+        # Update permitted fields
+        upd = _request(
+            app,
+            "PATCH",
+            f"/api/recipients/{rid}",
+            json={"department": "Incident Response", "designation": "Auditor"},
+        )
+        assert upd.status_code == 200
+        assert upd.json()["department"] == "Incident Response"
+        assert upd.json()["kem_key_fingerprint"] == created["kem_key_fingerprint"]
+
+        # Attempt silent public-key replacement via PATCH -> rejected
+        bad_upd = _request(
+            app,
+            "PATCH",
+            f"/api/recipients/{rid}",
+            json={"kem_public_key_b64": "AAAA"},
+        )
+        assert bad_upd.status_code == 422
+
+        # Eligible while active
+        with session_factory() as db:
+            eligible_rec = ensure_recipient_eligible_for_distribution(db, UUID(rid))
+            assert eligible_rec.recipient_code == "REC-REV"
+
+        # Revoke recipient
+        rev = _request(
+            app,
+            "POST",
+            f"/api/recipients/{rid}/revoke",
+            json={"reason": "Device decommissioned"},
+        )
+        assert rev.status_code == 200
+        rev_data = rev.json()
+        assert rev_data["status"] == "revoked"
+        assert rev_data["eligible_for_distribution"] is False
+        assert rev_data["revoked_at"] is not None
+        assert rev_data["revocation_reason"] == "Device decommissioned"
+
+        # Double revocation rejected
+        assert _request(app, "POST", f"/api/recipients/{rid}/revoke").status_code == 409
+
+        # Reactivation via PATCH rejected
+        assert (
+            _request(app, "PATCH", f"/api/recipients/{rid}", json={"status": "active"}).status_code
+            == 409
+        )
+
+        # Distribution eligibility service rejects revoked recipient
+        with session_factory() as db:
+            with pytest.raises(VeritasAPIError) as exc_info:
+                ensure_recipient_eligible_for_distribution(db, UUID(rid))
+            assert exc_info.value.code == "RECIPIENT_REVOKED"
+    finally:
+        engine.dispose()
+
+
+def test_database_constraints_and_document_recipient_relationship(
+    tmp_path: Path,
+) -> None:
+    _, engine, session_factory = _build_test_context(tmp_path)
+    try:
+        inspector = inspect(engine)
+        tables = set(inspector.get_table_names())
+        assert {"system_metadata", "recipients", "documents"}.issubset(tables)
+
+        recipient_cols = {col["name"] for col in inspector.get_columns("recipients")}
+        assert "kem_private_key" not in recipient_cols
+        assert "dsa_private_key" not in recipient_cols
+
+        kem_kp = generate_kem_keypair()
+        dsa_kp = generate_signing_keypair()
+
+        with session_factory() as db:
+            rec = Recipient(
+                recipient_code="REC-REL-1",
+                full_name="Relation User",
+                email="rel@veritas.local",
+                status="active",
+                kem_algorithm="ML-KEM-768",
+                kem_public_key=kem_kp.public_key,
+                kem_key_fingerprint=public_key_fingerprint(kem_kp.public_key),
+                dsa_algorithm="ML-DSA-65",
+                dsa_public_key=dsa_kp.public_key,
+                dsa_key_fingerprint=public_key_fingerprint(dsa_kp.public_key),
+            )
+            db.add(rec)
+            db.flush()
+
+            doc = Document(
+                title="Audit Charter",
+                original_filename="charter.pdf",
+                description="Prepared document metadata model test",
+                original_sha256="a" * 64,
+                encrypted_sha256="b" * 64,
+                encryption_algorithm="AES-256-GCM",
+                file_size_bytes=2048,
+                status="encrypted",
+                created_by="admin",
+                created_by_recipient_id=rec.id,
+            )
+            db.add(doc)
+            db.commit()
+
+            db.refresh(rec)
+            assert len(rec.created_documents) == 1
+            assert rec.created_documents[0].title == "Audit Charter"
+
+            # Violating CHECK constraint on Recipient.status must fail at SQLite level
+            bad_rec = Recipient(
+                recipient_code="REC-BAD-STATUS",
+                full_name="Bad Status",
+                status="compromised",
+                kem_algorithm="ML-KEM-768",
+                kem_public_key=kem_kp.public_key,
+                kem_key_fingerprint=public_key_fingerprint(kem_kp.public_key),
+                dsa_algorithm="ML-DSA-65",
+                dsa_public_key=dsa_kp.public_key,
+                dsa_key_fingerprint=public_key_fingerprint(dsa_kp.public_key),
+            )
+            db.add(bad_rec)
+            with pytest.raises(IntegrityError):
+                db.commit()
+            db.rollback()
+    finally:
+        engine.dispose()

@@ -2,7 +2,9 @@
 
 from fastapi import APIRouter
 
+from backend.app.api.routes.recipients import router as recipients_router
 from backend.app.api.routes.system import router as system_router
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(system_router)
+api_router.include_router(recipients_router)

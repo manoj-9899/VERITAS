@@ -49,8 +49,8 @@ class DecryptedDocumentsScreen(QWidget):
         title_box.addWidget(title)
 
         subtitle = QLabel(
-            "Local history of verified, watermarked document decryptions. This local log is "
-            "metadata-only (not tamper-proof); immutable provenance arrives with the audit ledger."
+            "Local log of verified, watermarked decryptions and ML-DSA-65 signed provenance receipts. "
+            "Export receipts below to submit via POST /api/provenance and anchor onto the 4-validator ledger."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)

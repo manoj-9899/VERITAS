@@ -1,26 +1,125 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/fonts/ibm-plex-sans-400_700-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-400_600-normal.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
-  --veritas-bg: #070b14;
-  --veritas-surface: #0c1220;
-  --veritas-card: #111827;
-  --veritas-border: #1e293b;
+  --veritas-bg: #060911;
+  --veritas-surface: #0b101b;
+  --veritas-surface-2: #101726;
+  --veritas-border: #1c2638;
+  --veritas-border-strong: #2b3b57;
+  --veritas-ink: #eef2f7;
+  --veritas-muted: #93a3ba;
   --veritas-accent: #38bdf8;
-  --scrollbar-track: #0b1120;
-  --scrollbar-thumb: #334155;
+  --veritas-accent-dim: #0284c7;
+  --veritas-verified: #10b981;
+  --veritas-warning: #f59e0b;
+  --veritas-danger: #f43f5e;
+  --veritas-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --scrollbar-track: #070b14;
+  --scrollbar-thumb: #26344b;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 html,
 body {
   background-color: var(--veritas-bg);
-  color: #f1f5f9;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--veritas-ink);
+  font-family: "IBM Plex Sans", "Noto Sans", "Liberation Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  overflow-x: hidden;
+}
+
+code,
+pre,
+kbd,
+.font-mono {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calibrated instrument panels */
+.veritas-panel {
+  background-color: var(--veritas-surface);
+  border: 1px solid var(--veritas-border);
+  border-radius: 0.625rem;
+}
+
+.veritas-subpanel {
+  background-color: var(--veritas-surface-2);
+  border: 1px solid var(--veritas-border);
+  border-radius: 0.5rem;
+}
+
+/* Tactile Lock & Verify micro-interactions for primary targets */
+.vt-nav-item {
+  position: relative;
+  transition:
+    background-color 180ms var(--veritas-ease),
+    border-color 180ms var(--veritas-ease),
+    color 180ms var(--veritas-ease),
+    transform 180ms var(--veritas-ease);
+}
+
+.vt-nav-item:hover {
+  transform: translateX(3px);
+}
+
+.vt-action-btn {
+  transition:
+    background-color 170ms var(--veritas-ease),
+    border-color 170ms var(--veritas-ease),
+    color 170ms var(--veritas-ease),
+    transform 170ms var(--veritas-ease),
+    box-shadow 170ms var(--veritas-ease);
+}
+
+.vt-action-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.vt-action-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Subtle telemetry heartbeat dot when connected */
+@keyframes vt-pulse-ring {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.84);
+  }
+}
+
+.vt-live-dot {
+  animation: vt-pulse-ring 2.6s var(--veritas-ease) infinite;
 }
 
 /* High-contrast accessible focus indicator */
-:where(a[href], button, input, select, textarea, [tabindex]):focus-visible {
+:where(a[href], button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--veritas-accent);
   outline-offset: 2px;
 }
@@ -31,9 +130,9 @@ body {
   left: -9999px;
   top: 0.75rem;
   z-index: 60;
-  padding: 0.5rem 0.875rem;
+  padding: 0.55rem 0.95rem;
   border-radius: 0.375rem;
-  background-color: #0284c7;
+  background-color: var(--veritas-accent-dim);
   color: #ffffff;
   font-size: 0.875rem;
   font-weight: 600;
@@ -43,7 +142,7 @@ body {
   left: 0.75rem;
 }
 
-/* Reset UA modal dialog styling when used as mobile navigation drawer */
+/* Accessible native modal <dialog> patterns */
 dialog.mobile-nav-dialog {
   margin: 0;
   padding: 0;
@@ -53,15 +152,43 @@ dialog.mobile-nav-dialog {
   width: min(18rem, 85vw);
   height: 100dvh;
   background-color: var(--veritas-surface);
-  color: #f1f5f9;
+  color: var(--veritas-ink);
 }
 
-dialog.mobile-nav-dialog::backdrop {
-  background-color: rgb(2 6 23 / 0.75);
+dialog.mobile-nav-dialog::backdrop,
+dialog.veritas-modal::backdrop {
+  background-color: rgb(3 6 14 / 0.8);
+  backdrop-filter: blur(2px);
+}
+
+dialog.veritas-modal {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--veritas-border-strong);
+  border-radius: 0.75rem;
+  width: min(32rem, calc(100vw - 2rem));
+  background-color: var(--veritas-surface);
+  color: var(--veritas-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-nav-item,
+  .vt-action-btn {
+    transition: none;
+  }
+  .vt-nav-item:hover,
+  .vt-action-btn:hover:not(:disabled) {
+    transform: none;
+  }
+  .vt-live-dot {
+    animation: none;
+  }
 }
 
 @media (forced-colors: active) {
-  .veritas-surface-border {
+  .veritas-surface-border,
+  .veritas-panel,
+  .veritas-subpanel {
     border: 1px solid CanvasText;
   }
 }

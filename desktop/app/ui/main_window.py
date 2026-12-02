@@ -49,7 +49,7 @@ class VeritasDesktopWindow(QMainWindow):
         # Sidebar
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(240)
+        sidebar.setFixedWidth(252)
         sb_layout = QVBoxLayout(sidebar)
         sb_layout.setContentsMargins(14, 18, 14, 16)
         sb_layout.setSpacing(6)
@@ -58,7 +58,7 @@ class VeritasDesktopWindow(QMainWindow):
         brand_title.setObjectName("BrandTitle")
         sb_layout.addWidget(brand_title)
 
-        brand_sub = QLabel("Offline Recipient Client")
+        brand_sub = QLabel("Recipient Custody Enclave")
         brand_sub.setObjectName("BrandSubtitle")
         sb_layout.addWidget(brand_sub)
         sb_layout.addSpacing(14)
@@ -81,7 +81,7 @@ class VeritasDesktopWindow(QMainWindow):
             self._nav_buttons[key] = btn
 
         sb_layout.addStretch()
-        footer_lbl = QLabel("Offline Mode · v0.1.0")
+        footer_lbl = QLabel("Offline Enclave · ML-KEM-768 / ML-DSA-65\nv0.1.0 · Private keys local only")
         footer_lbl.setObjectName("MutedText")
         sb_layout.addWidget(footer_lbl)
         root_layout.addWidget(sidebar)

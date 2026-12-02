@@ -20,8 +20,8 @@ import { EvidenceChainTimeline } from "./EvidenceChainTimeline.jsx";
 
 function DetailRow({ label, children }) {
   return (
-    <div className="grid gap-1 border-b border-slate-800/70 py-2.5 last:border-b-0 sm:grid-cols-[13rem_1fr] sm:items-start sm:gap-4">
-      <dt className="text-xs font-medium text-slate-400">{label}</dt>
+    <div className="grid gap-1 border-b border-[#1c2638] py-2.5 last:border-b-0 sm:grid-cols-[12.5rem_1fr] sm:items-start sm:gap-4">
+      <dt className="text-xs font-medium text-[#93a3ba]">{label}</dt>
       <dd className="min-w-0 text-xs text-slate-200">{children}</dd>
     </div>
   );
@@ -46,13 +46,13 @@ export function AttributionReportView({ report, evidenceData = null }) {
     ) {
       return {
         text: "Fully Verified Ledger Inclusion",
-        classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+        classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
       };
     }
     if (report.ledger_inclusion_status === "UNAVAILABLE") {
       return {
         text: "Temporarily Unavailable Validator Quorum",
-        classes: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+        classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
       };
     }
     if (
@@ -61,12 +61,12 @@ export function AttributionReportView({ report, evidenceData = null }) {
     ) {
       return {
         text: "Incomplete / Pending Verification",
-        classes: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+        classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
       };
     }
     return {
       text: "Invalid Proof / Integrity Failure",
-      classes: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+      classes: "border-rose-500/35 bg-rose-500/10 text-rose-300",
     };
   })();
 
@@ -77,45 +77,45 @@ export function AttributionReportView({ report, evidenceData = null }) {
       {/* Export & Canonical Report Integrity Bar */}
       <section
         aria-labelledby="report-integrity-heading"
-        className="veritas-surface-border rounded-xl border border-slate-800 bg-[#0c1220] p-5"
+        className="veritas-panel veritas-surface-border p-5"
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <FileCheck2 aria-hidden="true" className="h-4 w-4 text-sky-400" />
-              <h3 id="report-integrity-heading" className="text-sm font-semibold text-slate-100">
+              <h3 id="report-integrity-heading" className="text-sm font-semibold text-[#eef2f7]">
                 Report Metadata &amp; Integrity SHA-256
               </h3>
               {evidenceData?.report_hash_valid === true && (
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                   Backend Hash Verified
                 </span>
               )}
               {evidenceData?.report_hash_valid === false && (
-                <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+                <span className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300">
                   Hash Mismatch Detected
                 </span>
               )}
             </div>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-[#93a3ba]">
               Integrity digest detects post-generation modifications to this report. It is an integrity check,{" "}
               <strong className="text-slate-200">not</strong> a validator or third-party digital signature.
             </p>
             <div className="mt-3 space-y-2">
               <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
                 <span>
-                  Report ID: <code className="font-mono text-slate-100">{report.report_id}</code>
+                  Report ID: <code className="font-mono text-[#eef2f7]">{report.report_id}</code>
                 </span>
                 <span>
                   Generated (Investigator UTC Clock):{" "}
-                  <code className="font-mono text-slate-100">{formatUtcDisplay(report.created_at)}</code>
+                  <code className="font-mono text-[#eef2f7]">{formatUtcDisplay(report.created_at)}</code>
                 </span>
                 <span>
-                  PDF Size: <code className="font-mono text-slate-100">{formatBytes(report.uploaded_file_size_bytes)}</code>
+                  PDF Size: <code className="font-mono text-[#eef2f7] tabular-nums">{formatBytes(report.uploaded_file_size_bytes)}</code>
                 </span>
               </div>
               <div>
-                <p className="mb-1 text-[11px] uppercase tracking-wider text-slate-400">
+                <p className="mb-1 text-[11px] uppercase tracking-wider text-[#93a3ba]">
                   Canonical Report SHA-256 (Integrity Check Only)
                 </p>
                 <CopyableHash value={report.report_hash} label="report SHA-256" />
@@ -127,7 +127,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
             <button
               type="button"
               onClick={() => downloadInvestigationJson(report)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-100 transition-colors hover:border-sky-500/40 hover:bg-slate-800"
+              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3.5 py-2 text-xs font-medium text-slate-100 hover:border-sky-500/40 hover:bg-[#162033]"
             >
               <Download aria-hidden="true" className="h-3.5 w-3.5 text-sky-400" />
               <span>Download JSON</span>
@@ -135,7 +135,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
             <a
               href={getInvestigationPdfExportUrl(report.report_id)}
               download={`veritas_attribution_${report.report_id}.pdf`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/25"
+              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-[#0284c7] px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-500"
             >
               <FileText aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Download PDF</span>
@@ -150,21 +150,21 @@ export function AttributionReportView({ report, evidenceData = null }) {
         {/* Watermark Details */}
         <section
           aria-labelledby="watermark-details-heading"
-          className="veritas-surface-border rounded-xl border border-slate-800 bg-[#0c1220] p-5"
+          className="veritas-panel veritas-surface-border p-5"
         >
-          <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3">
+          <div className="flex items-center gap-2 border-b border-[#1c2638] pb-3">
             <Fingerprint aria-hidden="true" className="h-4 w-4 text-sky-400" />
-            <h3 id="watermark-details-heading" className="text-base font-semibold text-slate-100">
-              Watermark Details
+            <h3 id="watermark-details-heading" className="text-[15px] font-semibold text-[#eef2f7]">
+              Watermark Details (Observed Signal)
             </h3>
           </div>
-          <p className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
-            Notice: An unkeyed session watermark is an extraction identifier used for provenance lookup—it is{" "}
-            <strong className="text-slate-100">not</strong> a cryptographic identity proof.
+          <p className="mt-3 rounded-lg border border-[#1c2638] bg-[#060911] px-3 py-2 text-xs text-slate-300">
+            Notice: An unkeyed session watermark is an extraction identifier used for provenance lookup; it is{" "}
+            <strong className="text-[#eef2f7]">not</strong> a cryptographic identity proof.
           </p>
           <dl className="mt-3">
             <DetailRow label="Extraction Status">
-              <span className="font-mono font-semibold text-slate-100">{report.extraction_status}</span>
+              <span className="font-mono font-semibold text-[#eef2f7]">{report.extraction_status}</span>
             </DetailRow>
             <DetailRow label="Watermark ID">
               <CopyableHash value={report.watermark_id} label="watermark ID" emptyText="Not extracted" />
@@ -175,7 +175,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
               </span>
             </DetailRow>
             <DetailRow label="Confidence / Agreement">
-              <span className="font-mono">
+              <span className="font-mono tabular-nums">
                 {report.extraction_confidence != null
                   ? `${(report.extraction_confidence * 100).toFixed(2)}% confidence · `
                   : "— "}
@@ -185,13 +185,13 @@ export function AttributionReportView({ report, evidenceData = null }) {
               </span>
             </DetailRow>
             <DetailRow label="ECC / Pages">
-              <span className="font-mono">
+              <span className="font-mono tabular-nums">
                 {report.ecc_corrected_bits != null ? `${report.ecc_corrected_bits} bits corrected` : "—"}
                 {report.pages_analyzed != null ? ` · ${report.pages_analyzed} pages analyzed` : ""}
               </span>
             </DetailRow>
             <DetailRow label="Authentication Status">
-              <span className="font-mono text-slate-300">
+              <span className="font-mono text-[#93a3ba]">
                 Unkeyed v2/v1 identifier (lookup only)
               </span>
             </DetailRow>
@@ -201,23 +201,23 @@ export function AttributionReportView({ report, evidenceData = null }) {
         {/* Provenance Details */}
         <section
           aria-labelledby="provenance-details-heading"
-          className="veritas-surface-border rounded-xl border border-slate-800 bg-[#0c1220] p-5"
+          className="veritas-panel veritas-surface-border p-5"
         >
-          <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3">
+          <div className="flex items-center gap-2 border-b border-[#1c2638] pb-3">
             <ShieldCheck aria-hidden="true" className="h-4 w-4 text-sky-400" />
-            <h3 id="provenance-details-heading" className="text-base font-semibold text-slate-100">
-              Provenance &amp; Signature Details
+            <h3 id="provenance-details-heading" className="text-[15px] font-semibold text-[#eef2f7]">
+              Provenance &amp; ML-DSA-65 Signature
             </h3>
           </div>
           <dl className="mt-3">
             <DetailRow label="Signature Verification">
               <span
-                className={`inline-block rounded border px-2 py-0.5 font-mono text-xs font-medium ${
+                className={`inline-block rounded-md border px-2 py-0.5 font-mono text-xs font-medium ${
                   report.provenance_signature_status === "VERIFIED"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
                     : report.provenance_signature_status === "INVALID"
-                      ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                      : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      ? "border-rose-500/35 bg-rose-500/10 text-rose-300"
+                      : "border-amber-500/35 bg-amber-500/10 text-amber-300"
                 }`}
               >
                 {report.provenance_signature_status} ({prov?.signature_algorithm || "ML-DSA-65"})
@@ -233,7 +233,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
               {isVerified || report.provenance_signature_status === "VERIFIED" ? (
                 <CopyableHash value={report.recipient_id} label="recipient ID" emptyText="Unverified" />
               ) : (
-                <span className="font-mono text-slate-400">Withheld (signature not verified)</span>
+                <span className="font-mono text-[#93a3ba]">Withheld (signature not verified)</span>
               )}
             </DetailRow>
             <DetailRow label="Session ID">
@@ -255,7 +255,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
             <DetailRow label="Event Timestamp">
               <div>
                 <span className="font-mono">{formatUtcDisplay(report.provenance_event_timestamp)}</span>
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-[#93a3ba]">
                   Device-reported local UTC clock at decryption; not an externally trusted timestamp.
                 </p>
               </div>
@@ -267,17 +267,17 @@ export function AttributionReportView({ report, evidenceData = null }) {
       {/* Ledger Proof */}
       <section
         aria-labelledby="ledger-proof-heading"
-        className="veritas-surface-border rounded-xl border border-slate-800 bg-[#0c1220] p-5"
+        className="veritas-panel veritas-surface-border p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1c2638] pb-3">
           <div className="flex items-center gap-2">
             <Layers aria-hidden="true" className="h-4 w-4 text-sky-400" />
-            <h3 id="ledger-proof-heading" className="text-base font-semibold text-slate-100">
+            <h3 id="ledger-proof-heading" className="text-[15px] font-semibold text-[#eef2f7]">
               Replicated Ledger Proof &amp; 3-of-4 Validator Quorum
             </h3>
           </div>
           <span
-            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${ledgerConditionLabel.classes}`}
+            className={`rounded-md border px-2.5 py-0.5 text-xs font-medium ${ledgerConditionLabel.classes}`}
           >
             {ledgerConditionLabel.text}
           </span>
@@ -293,7 +293,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
             </span>
           </DetailRow>
           <DetailRow label="Block Height">
-            <span className="font-mono">
+            <span className="font-mono tabular-nums">
               {report.block_height != null ? `#${report.block_height}` : "Not anchored"}
             </span>
           </DetailRow>
@@ -311,7 +311,7 @@ export function AttributionReportView({ report, evidenceData = null }) {
             <CopyableHash value={report.merkle_root || cert?.merkle_root} label="merkle root" emptyText="Unavailable" />
           </DetailRow>
           <DetailRow label="Quorum Signatures">
-            <span className="font-mono">
+            <span className="font-mono tabular-nums">
               {report.quorum_signature_count != null
                 ? `${report.quorum_signature_count} verified signature(s) · Required threshold: ${cert?.threshold || 3} of 4`
                 : "No verified quorum certificate (threshold 3 of 4)"}
@@ -323,14 +323,14 @@ export function AttributionReportView({ report, evidenceData = null }) {
                 {validatorIds.map((vid) => (
                   <span
                     key={vid}
-                    className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-200"
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-200"
                   >
                     {vid} · ML-DSA-65 verified
                   </span>
                 ))}
               </div>
             ) : (
-              <span className="font-mono text-slate-400">None verified</span>
+              <span className="font-mono text-[#93a3ba]">None verified</span>
             )}
           </DetailRow>
         </dl>
@@ -339,15 +339,15 @@ export function AttributionReportView({ report, evidenceData = null }) {
       {/* Limitations & Interpretation */}
       <section
         aria-labelledby="limitations-heading"
-        className="veritas-surface-border rounded-xl border border-amber-500/30 bg-amber-500/5 p-5"
+        className="veritas-surface-border rounded-xl border border-amber-500/35 bg-amber-500/5 p-5"
       >
         <div className="flex items-start gap-2.5">
           <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
           <div>
-            <h3 id="limitations-heading" className="text-base font-semibold text-amber-200">
+            <h3 id="limitations-heading" className="text-[15px] font-semibold text-amber-200">
               Forensic Limitations &amp; Legal Interpretation Boundaries
             </h3>
-            <p className="mt-2 rounded-lg border border-amber-500/30 bg-slate-950/80 p-3 text-sm text-slate-100">
+            <p className="mt-2 rounded-lg border border-amber-500/30 bg-[#060911]/85 p-3 text-sm leading-relaxed text-slate-100">
               VERITAS verifies cryptographic evidence linking an extracted session watermark to a
               recipient-signed provenance event and a validator-approved ledger record. This does not
               independently establish physical custody, human identity, or malicious intent.

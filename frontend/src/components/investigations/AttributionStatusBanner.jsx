@@ -27,7 +27,7 @@ const TONE_CLASSES = {
 };
 
 /**
- * Prominent banner faithfully presenting the exact backend overall_attribution_status.
+ * Prominent verdict banner faithfully presenting the exact backend overall_attribution_status.
  * Never displays recipient attribution summary unless backend returned ATTRIBUTION_VERIFIED.
  */
 export function AttributionStatusBanner({ report }) {
@@ -54,12 +54,12 @@ export function AttributionStatusBanner({ report }) {
                 {meta.label}
               </h2>
               <span
-                className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${style.badge}`}
+                className={`rounded-md border px-2.5 py-0.5 font-mono text-xs font-semibold ${style.badge}`}
               >
                 {report.overall_attribution_status}
               </span>
             </div>
-            <p className="mt-1.5 text-sm text-slate-200">{report.summary}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#eef2f7]">{report.summary}</p>
             {!isVerified && (
               <p className="mt-1 text-xs text-slate-300/90">{meta.summaryLabel}</p>
             )}
@@ -68,7 +68,7 @@ export function AttributionStatusBanner({ report }) {
       </div>
 
       {isVerified && (
-        <div className="mt-4 grid gap-3 rounded-lg border border-emerald-500/30 bg-slate-950/70 p-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid gap-3 rounded-lg border border-emerald-500/30 bg-[#060911]/85 p-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300/90">
               Verified Recipient ID
@@ -89,7 +89,7 @@ export function AttributionStatusBanner({ report }) {
             <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300/90">
               Session Watermark &amp; Ledger Block
             </p>
-            <p className="mt-1 font-mono text-xs text-slate-100 break-all">
+            <p className="mt-1 break-all font-mono text-xs text-slate-100 tabular-nums">
               {report.watermark_id} · Block #{report.block_height} ({report.quorum_signature_count}/4 sigs)
             </p>
           </div>

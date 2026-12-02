@@ -1,8 +1,12 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./components/layout/AppShell.jsx";
 import { useSystemHealth } from "./hooks/useSystemHealth.js";
-import { ModulePlaceholderPage } from "./pages/ModulePlaceholderPage.jsx";
+import { AuditLedgerPage } from "./pages/admin/AuditLedgerPage.jsx";
+import { DistributionPage } from "./pages/admin/DistributionPage.jsx";
+import { DocumentsPage } from "./pages/admin/DocumentsPage.jsx";
+import { RecipientsPage } from "./pages/admin/RecipientsPage.jsx";
+import { NotFoundPage } from "./pages/NotFoundPage.jsx";
 import { OverviewPage } from "./pages/OverviewPage.jsx";
 import { SettingsPage } from "./pages/SettingsPage.jsx";
 import { InvestigationHistoryPage } from "./pages/investigations/InvestigationHistoryPage.jsx";
@@ -25,7 +29,7 @@ const ROUTE_TITLES = {
 function resolvePageTitle(pathname) {
   if (ROUTE_TITLES[pathname]) return ROUTE_TITLES[pathname];
   if (pathname.startsWith("/investigations/reports/")) return "Attribution Report Details";
-  return "Overview";
+  return "Route Not Bound";
 }
 
 export default function App() {
@@ -64,34 +68,13 @@ export default function App() {
             />
           }
         />
-        <Route
-          path="/documents"
-          element={<ModulePlaceholderPage moduleKey="documents" />}
-        />
-        <Route
-          path="/recipients"
-          element={<ModulePlaceholderPage moduleKey="recipients" />}
-        />
-        <Route
-          path="/distribution"
-          element={<ModulePlaceholderPage moduleKey="distribution" />}
-        />
-        <Route
-          path="/audit-ledger"
-          element={<ModulePlaceholderPage moduleKey="ledger" />}
-        />
-        <Route
-          path="/investigations"
-          element={<InvestigatorOverviewPage />}
-        />
-        <Route
-          path="/investigations/new"
-          element={<NewInvestigationPage />}
-        />
-        <Route
-          path="/investigations/history"
-          element={<InvestigationHistoryPage />}
-        />
+        <Route path="/documents" element={<DocumentsPage />} />
+        <Route path="/recipients" element={<RecipientsPage />} />
+        <Route path="/distribution" element={<DistributionPage />} />
+        <Route path="/audit-ledger" element={<AuditLedgerPage />} />
+        <Route path="/investigations" element={<InvestigatorOverviewPage />} />
+        <Route path="/investigations/new" element={<NewInvestigationPage />} />
+        <Route path="/investigations/history" element={<InvestigationHistoryPage />} />
         <Route
           path="/investigations/reports/:reportId"
           element={<InvestigationReportDetailPage />}
@@ -105,7 +88,7 @@ export default function App() {
             />
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </AppShell>
   );

@@ -1,61 +1,61 @@
-"""Dark navy cybersecurity QSS theme matching the VERITAS web console."""
+"""Unified dark obsidian cybersecurity QSS theme harmonized with DESIGN.md."""
 
 DARK_NAVY_QSS = """
 QMainWindow, QWidget#RootContainer {
-    background-color: #070b14;
-    color: #f1f5f9;
-    font-family: "Inter", "Segoe UI", "Ubuntu", sans-serif;
+    background-color: #060911;
+    color: #eef2f7;
+    font-family: "IBM Plex Sans", "Noto Sans", "Segoe UI", "Ubuntu", sans-serif;
     font-size: 13px;
 }
 
 QWidget#Sidebar {
-    background-color: #0c1220;
-    border-right: 1px solid #1e293b;
+    background-color: #0b101b;
+    border-right: 1px solid #1c2638;
 }
 
 QWidget#TopHeader {
-    background-color: #0c1220;
-    border-bottom: 1px solid #1e293b;
+    background-color: #0b101b;
+    border-bottom: 1px solid #1c2638;
 }
 
 QFrame#Card {
-    background-color: #0c1220;
-    border: 1px solid #1e293b;
+    background-color: #0b101b;
+    border: 1px solid #1c2638;
     border-radius: 10px;
 }
 
 QFrame#SubCard {
-    background-color: #090e1a;
-    border: 1px solid #1e293b;
+    background-color: #101726;
+    border: 1px solid #1c2638;
     border-radius: 8px;
 }
 
 QLabel#BrandTitle {
-    color: #f8fafc;
+    color: #eef2f7;
     font-size: 16px;
     font-weight: 700;
     letter-spacing: 3px;
 }
 
 QLabel#BrandSubtitle {
-    color: #94a3b8;
+    color: #93a3ba;
     font-size: 11px;
 }
 
 QLabel#PageTitle {
-    color: #f8fafc;
+    color: #eef2f7;
     font-size: 20px;
     font-weight: 600;
 }
 
 QLabel#SectionTitle {
-    color: #f1f5f9;
+    color: #eef2f7;
     font-size: 14px;
     font-weight: 600;
 }
 
 QLabel#MutedText {
-    color: #94a3b8;
+    color: #93a3ba;
     font-size: 12px;
 }
 
@@ -68,28 +68,31 @@ QLabel#MonoValue {
 QPushButton#NavButton {
     text-align: left;
     padding: 10px 14px;
-    border-radius: 8px;
+    border-radius: 6px;
     border: 1px solid transparent;
     background-color: transparent;
-    color: #cbd5e1;
+    color: #93a3ba;
     font-weight: 500;
 }
 
 QPushButton#NavButton:hover {
-    background-color: #162033;
-    color: #f8fafc;
+    background-color: #101726;
+    border: 1px solid #1c2638;
+    color: #eef2f7;
 }
 
 QPushButton#NavButton[active="true"] {
-    background-color: rgba(14, 165, 233, 0.14);
-    border: 1px solid rgba(56, 189, 248, 0.4);
-    color: #7dd3fc;
+    background-color: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-left: 3px solid #38bdf8;
+    color: #bae6fd;
+    font-weight: 600;
 }
 
 QPushButton#PrimaryButton {
     background-color: #0284c7;
-    border: 1px solid #0ea5e9;
-    border-radius: 7px;
+    border: 1px solid #38bdf8;
+    border-radius: 6px;
     color: #ffffff;
     font-weight: 600;
     padding: 8px 16px;
@@ -100,29 +103,35 @@ QPushButton#PrimaryButton:hover {
 }
 
 QPushButton#PrimaryButton:disabled {
-    background-color: #1e293b;
-    border-color: #334155;
+    background-color: #151e2e;
+    border-color: #1c2638;
     color: #64748b;
 }
 
 QPushButton#SecondaryButton {
-    background-color: #111827;
-    border: 1px solid #334155;
-    border-radius: 7px;
-    color: #e2e8f0;
+    background-color: #101726;
+    border: 1px solid #26344b;
+    border-radius: 6px;
+    color: #eef2f7;
     font-weight: 500;
     padding: 8px 14px;
 }
 
 QPushButton#SecondaryButton:hover {
-    background-color: #1e293b;
-    border-color: #475569;
+    background-color: #162033;
+    border-color: #394b69;
+}
+
+QPushButton#SecondaryButton:disabled {
+    background-color: #0b101b;
+    border-color: #1c2638;
+    color: #64748b;
 }
 
 QPushButton#DangerButton {
     background-color: rgba(190, 18, 60, 0.16);
     border: 1px solid rgba(244, 63, 94, 0.45);
-    border-radius: 7px;
+    border-radius: 6px;
     color: #fda4af;
     font-weight: 600;
     padding: 8px 14px;
@@ -133,10 +142,10 @@ QPushButton#DangerButton:hover {
 }
 
 QLineEdit {
-    background-color: #070b14;
-    border: 1px solid #334155;
-    border-radius: 7px;
-    color: #f8fafc;
+    background-color: #060911;
+    border: 1px solid #26344b;
+    border-radius: 6px;
+    color: #eef2f7;
     padding: 8px 10px;
 }
 
@@ -145,7 +154,7 @@ QLineEdit:focus {
 }
 
 QLabel#StatusPill {
-    border-radius: 11px;
+    border-radius: 6px;
     padding: 4px 10px;
     font-size: 11px;
     font-weight: 600;
@@ -174,8 +183,24 @@ QScrollArea {
     background-color: transparent;
 }
 
+QScrollBar:vertical {
+    background: #060911;
+    width: 10px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical {
+    background: #26344b;
+    border-radius: 5px;
+    min-height: 24px;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+
 QDialog {
-    background-color: #0c1220;
-    color: #f1f5f9;
+    background-color: #0b101b;
+    color: #eef2f7;
 }
 """

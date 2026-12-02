@@ -3,15 +3,15 @@ import { AlertTriangle, CheckCircle2, HelpCircle, XCircle } from "lucide-react";
 const CATEGORY_LABELS = {
   observed: {
     text: "Observed",
-    classes: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+    classes: "border-sky-500/35 bg-sky-500/10 text-sky-300",
   },
   cryptographically_verified: {
     text: "Cryptographically Verified",
-    classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
   },
   assumption_boundary: {
     text: "Unresolved / Boundary",
-    classes: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
   },
 };
 
@@ -80,7 +80,7 @@ export function EvidenceChainTimeline({ report }) {
         matchCheck?.status ||
         (report.event_id ? "MATCHED" : "NOT_EVALUATED"),
       passed: Boolean(report.event_id) && matchCheck?.status !== "AMBIGUOUS",
-      category: matchCheck?.category || "observed",
+      category: matchCheck?.category || (report.event_id ? "observed" : "assumption_boundary"),
       identifier: report.event_id || "No matched event",
       detail:
         matchCheck?.detail ||
@@ -134,7 +134,10 @@ export function EvidenceChainTimeline({ report }) {
       title: "Final Attribution Decision",
       status: report.overall_attribution_status,
       passed: report.overall_attribution_status === "ATTRIBUTION_VERIFIED",
-      category: "observed",
+      category:
+        report.overall_attribution_status === "ATTRIBUTION_VERIFIED"
+          ? "cryptographically_verified"
+          : "assumption_boundary",
       identifier: report.report_hash,
       detail: report.summary,
     },
@@ -143,20 +146,20 @@ export function EvidenceChainTimeline({ report }) {
   return (
     <section
       aria-labelledby="evidence-chain-heading"
-      className="veritas-surface-border rounded-xl border border-slate-800 bg-[#0c1220] p-5"
+      className="veritas-panel veritas-surface-border p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1c2638] pb-3.5">
         <div>
-          <h3 id="evidence-chain-heading" className="text-base font-semibold text-slate-100">
+          <h3 id="evidence-chain-heading" className="text-[15px] font-semibold text-[#eef2f7]">
             Cryptographic Evidence Chain
           </h3>
-          <p className="text-xs text-slate-400">
-            Every stage is derived directly from backend verification checks and never inferred from overall status.
+          <p className="mt-0.5 text-xs text-[#93a3ba]">
+            Separates observed telemetry, cryptographically verified proofs, and unresolved boundaries.
           </p>
         </div>
       </div>
 
-      <ol className="mt-4 space-y-3">
+      <ol className="mt-4 space-y-2.5">
         {stages.map((stage) => {
           const isUnavailable =
             stage.status === "UNAVAILABLE" ||
@@ -170,44 +173,44 @@ export function EvidenceChainTimeline({ report }) {
 
           let StateIcon = CheckCircle2;
           let iconClass = "text-emerald-400";
-          let borderClass = "border-emerald-500/25";
+          let borderClass = "border-[#1c2638] border-l-emerald-500/70";
           if (!stage.passed) {
             if (isUnavailable) {
               StateIcon = stage.status === "NOT_EVALUATED" ? HelpCircle : AlertTriangle;
               iconClass = "text-amber-400";
-              borderClass = "border-amber-500/25";
+              borderClass = "border-[#1c2638] border-l-amber-500/70";
             } else {
               StateIcon = XCircle;
               iconClass = "text-rose-400";
-              borderClass = "border-rose-500/30";
+              borderClass = "border-[#1c2638] border-l-rose-500/80";
             }
           }
 
           return (
             <li
               key={stage.index}
-              className={`rounded-lg border ${borderClass} bg-slate-950/60 p-3.5`}
+              className={`rounded-lg border border-l-4 ${borderClass} bg-[#060911]/85 p-3.5`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5">
                   <StateIcon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${iconClass}`} />
-                  <div>
-                    <p className="text-sm font-medium text-slate-100">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[#eef2f7] tabular-nums">
                       {stage.index}. {stage.title}
                     </p>
                     <p className="mt-1 text-xs text-slate-300">{stage.detail}</p>
-                    <p className="mt-1.5 break-all font-mono text-[11px] text-slate-400">
+                    <p className="mt-1.5 break-all font-mono text-[11px] text-[#93a3ba]">
                       Ref: {stage.identifier}
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`rounded border px-2 py-0.5 text-[11px] font-medium ${catBadge.classes}`}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${catBadge.classes}`}
                   >
                     {catBadge.text}
                   </span>
-                  <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                  <span className="rounded-md border border-[#26344b] bg-[#101726] px-2 py-0.5 font-mono text-[11px] text-slate-200">
                     {stage.status}
                   </span>
                 </div>

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from desktop.app.ui.widgets import create_card
@@ -10,7 +10,7 @@ from desktop.app.vault import KeyVaultManager
 
 
 class OverviewScreen(QWidget):
-    """Displays local vault status, offline posture, and navigation shortcuts."""
+    """Displays local vault status, offline posture, and step-by-step recipient shortcuts."""
 
     navigate_requested = Signal(str)
 
@@ -27,8 +27,8 @@ class OverviewScreen(QWidget):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Manage your local post-quantum cryptographic identity offline. "
-            "Private keys are generated and sealed on this device only."
+            "Offline recipient workstation for post-quantum key custody, verified PDF decryption, "
+            "invisible forensic watermarking, and ML-DSA-65 provenance signing."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
@@ -40,6 +40,7 @@ class OverviewScreen(QWidget):
         )
         self.vault_state_label = QLabel()
         self.vault_state_label.setObjectName("MonoValue")
+        self.vault_state_label.setWordWrap(True)
         status_layout.addWidget(self.vault_state_label)
 
         self.identity_summary_label = QLabel()
@@ -48,22 +49,52 @@ class OverviewScreen(QWidget):
         status_layout.addWidget(self.identity_summary_label)
 
         btn_row = QHBoxLayout()
-        manage_btn = QPushButton("Open My Cryptographic Keys")
+        manage_btn = QPushButton("Manage Cryptographic Keys")
         manage_btn.setObjectName("PrimaryButton")
+        manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         manage_btn.clicked.connect(lambda: self.navigate_requested.emit("keys"))
         btn_row.addWidget(manage_btn)
+
+        import_btn = QPushButton("Import & Decrypt Package")
+        import_btn.setObjectName("SecondaryButton")
+        import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        import_btn.clicked.connect(lambda: self.navigate_requested.emit("import"))
+        btn_row.addWidget(import_btn)
+
+        verify_btn = QPushButton("Verify PDF Watermark")
+        verify_btn.setObjectName("SecondaryButton")
+        verify_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        verify_btn.clicked.connect(lambda: self.navigate_requested.emit("verify"))
+        btn_row.addWidget(verify_btn)
+
         btn_row.addStretch()
         status_layout.addLayout(btn_row)
         layout.addWidget(status_card)
 
-        boundary_card, boundary_layout = create_card(
-            "Offline Security Boundaries",
-            "Milestone 4, Prompt 1 establishes local key generation, encrypted storage, and public-key export.",
+        workflow_card, workflow_layout = create_card(
+            "Recipient Custody Workflow",
+            "Follow these four offline-safe steps when handling VERITAS encrypted distributions:",
         )
         for line in (
-            "• ML-KEM-768 (encapsulation) and ML-DSA-65 (signatures) keys are generated locally via liboqs.",
-            "• Private keys never leave your device and are never transmitted to the VERITAS backend.",
-            "• Document package decryption, session watermarking, and provenance signing arrive in subsequent milestones.",
+            "1. Generate ML-KEM-768 & ML-DSA-65 keys locally in 'My Cryptographic Keys' and export only veritas_public_identity.json.",
+            "2. Once an administrator registers your public keys, bind your assigned Recipient UUID inside 'My Cryptographic Keys'.",
+            "3. Open 'Import Document Package' to decrypt authorized .zip bundles, embed your session watermark, and save cleanly.",
+            "4. Export the ML-DSA-65 signed provenance receipt from 'Decrypted Documents' for 4-validator ledger anchoring.",
+        ):
+            lbl = QLabel(line)
+            lbl.setObjectName("MutedText")
+            lbl.setWordWrap(True)
+            workflow_layout.addWidget(lbl)
+        layout.addWidget(workflow_card)
+
+        boundary_card, boundary_layout = create_card(
+            "Local Security Guarantees",
+            "Cryptographic isolation enforced across every desktop screen.",
+        )
+        for line in (
+            "• Private keys are sealed under Argon2id + AES-256-GCM with 0600 permissions and never leave this machine.",
+            "• Unwatermarked plaintext PDFs are never saved to disk; watermark extraction must pass before saving is enabled.",
+            "• Locking the vault clears in-memory decryption keys and any held transient plaintext PDF bytes.",
         ):
             lbl = QLabel(line)
             lbl.setObjectName("MutedText")
@@ -75,7 +106,7 @@ class OverviewScreen(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        """Synchronize displayed summary with current vault state."""
+        """Synchronize displayed summary with current vault and binding state."""
         if not self.vault_manager.vault_exists():
             self.vault_state_label.setText("Vault State: NOT INITIALIZED")
             self.identity_summary_label.setText(
@@ -87,8 +118,16 @@ class OverviewScreen(QWidget):
         try:
             meta = self.vault_manager.get_public_metadata()
             state_txt = "UNLOCKED" if self.vault_manager.is_unlocked() else "LOCKED"
+            bound_id = None
+            try:
+                binding = self.vault_manager.get_bound_recipient()
+                bound_id = binding.recipient_id if binding is not None else None
+            except Exception:
+                bound_id = None
+
             self.vault_state_label.setText(
                 f"Vault State: {state_txt}  |  Identity ID: {meta.identity_id}"
+                + (f"  |  Bound Recipient UUID: {bound_id}" if bound_id else "  |  Recipient UUID: Unbound")
             )
             self.identity_summary_label.setText(
                 f"ML-KEM-768 FP: {meta.kem_key_fingerprint[:24]}...  |  "

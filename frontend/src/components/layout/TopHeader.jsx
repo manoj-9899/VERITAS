@@ -2,13 +2,13 @@ import { Menu, RefreshCw, Shield } from "lucide-react";
 import { StatusBadge } from "../common/StatusBadge.jsx";
 
 const CONNECTION_LABELS = {
-  connected: "API Connected",
-  disconnected: "API Disconnected",
-  checking: "Checking API",
+  connected: "Backend Online",
+  disconnected: "Backend Offline",
+  checking: "Probing Backend",
 };
 
 /**
- * Top application bar displaying route context, offline badge, and live API state.
+ * Compact operational header displaying section context, local posture, and health polling.
  */
 export function TopHeader({
   pageTitle,
@@ -18,35 +18,35 @@ export function TopHeader({
   isMobileMenuOpen,
   onRefreshHealth,
 }) {
-  const statusLabel = CONNECTION_LABELS[connectionState] || "Checking API";
+  const statusLabel = CONNECTION_LABELS[connectionState] || "Probing Backend";
 
   return (
-    <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#0c1220]/95 px-4 py-3.5 backdrop-blur sm:px-6">
-      <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1c2638] bg-[#0b101b]/95 px-4 py-3 backdrop-blur sm:px-6">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
           aria-expanded={isMobileMenuOpen}
           aria-controls="mobile-nav-drawer"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:text-slate-100 lg:hidden"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#1c2638] bg-[#101726] text-slate-300 hover:border-[#2b3b57] hover:text-slate-100 lg:hidden"
         >
           <Menu aria-hidden="true" className="h-5 w-5" />
         </button>
 
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Verified Encrypted Records, Immutable Tracking &amp; Attribution
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#93a3ba]">
+            VERITAS · Post-Quantum Records &amp; Attribution
           </p>
-          <p className="text-sm font-semibold text-slate-100">{pageTitle}</p>
+          <p className="truncate text-sm font-semibold text-[#eef2f7]">{pageTitle}</p>
         </div>
       </div>
 
       <div
-        className="flex flex-wrap items-center gap-2.5"
+        className="flex flex-wrap items-center gap-2"
         aria-live="polite"
       >
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900 px-2.5 py-1 font-mono text-xs text-slate-300">
+        <span className="hidden items-center gap-1.5 rounded-md border border-[#1c2638] bg-[#101726] px-2.5 py-1 font-mono text-xs text-slate-300 sm:inline-flex">
           <Shield aria-hidden="true" className="h-3.5 w-3.5 text-sky-400" />
           <span>Mode: {mode || "offline"}</span>
         </span>
@@ -56,15 +56,16 @@ export function TopHeader({
         <button
           type="button"
           onClick={onRefreshHealth}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"
+          className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#394b69] hover:bg-[#162033]"
         >
           <RefreshCw
             aria-hidden="true"
             className={`h-3.5 w-3.5 ${
-              connectionState === "checking" ? "animate-spin text-sky-400" : ""
+              connectionState === "checking" ? "animate-spin text-sky-400" : "text-sky-400"
             }`}
           />
-          <span>Check Health</span>
+          <span className="hidden sm:inline">Refresh Status</span>
+          <span className="sm:hidden">Refresh</span>
         </button>
       </div>
     </header>

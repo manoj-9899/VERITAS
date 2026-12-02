@@ -386,3 +386,117 @@ test("InvestigatorOverviewPage, HistoryPage, and ReportDetailPage render cleanly
   assert.ok(detHtml.includes("Forensic Attribution Report"));
   assert.ok(detHtml.includes("Re-Verify &amp; Refresh"));
 });
+
+test("adminApi builds real backend routes without invented endpoints", async () => {
+  const adminApi = await vite.ssrLoadModule("/src/api/adminApi.js");
+  const calls = [];
+  const mockClient = {
+    async get(url, opts) {
+      calls.push({ method: "GET", url, opts });
+      return { data: { items: [], total: 0 } };
+    },
+    async post(url, body, opts) {
+      calls.push({ method: "POST", url, body, opts });
+      return { data: { ok: true } };
+    },
+  };
+
+  await adminApi.listRecipients({ page: 1, pageSize: 12, search: "alice", status: "active" }, mockClient);
+  assert.equal(calls[0].url, "/api/recipients");
+  assert.equal(calls[0].opts.params.search, "alice");
+  assert.equal(calls[0].opts.params.status, "active");
+
+  await adminApi.getRecipientKeyInfo("rec-1", mockClient);
+  assert.equal(calls[1].url, "/api/recipients/rec-1/key-info");
+
+  await adminApi.revokeRecipient("rec-1", "Left org", mockClient);
+  assert.equal(calls[2].url, "/api/recipients/rec-1/revoke");
+  assert.deepEqual(calls[2].body, { reason: "Left org" });
+
+  await adminApi.listDocuments({ page: 1, pageSize: 10, search: "brief" }, mockClient);
+  assert.equal(calls[3].url, "/api/documents");
+
+  await adminApi.getDocumentDistributions("doc-1", mockClient);
+  assert.equal(calls[4].url, "/api/documents/doc-1/distributions");
+
+  assert.match(
+    adminApi.getDistributionPackageUrl("doc-1", "rec-1"),
+    /\/api\/documents\/doc-1\/distributions\/rec-1\/package$/
+  );
+
+  await adminApi.listLedgerBlocks(mockClient);
+  assert.equal(calls[5].url, "/api/ledger/blocks");
+
+  await adminApi.getLedgerBlockDetail(2, mockClient);
+  assert.equal(calls[6].url, "/api/ledger/blocks/2");
+
+  await adminApi.anchorPendingLedgerEvents(["ev-1"], mockClient);
+  assert.equal(calls[7].url, "/api/ledger/anchor");
+  assert.deepEqual(calls[7].body, { event_ids: ["ev-1"] });
+});
+
+test("Administrator Console pages, SettingsPage, and NotFoundPage render cleanly", async () => {
+  const { OverviewPage } = await vite.ssrLoadModule("/src/pages/OverviewPage.jsx");
+  const { RecipientsPage } = await vite.ssrLoadModule("/src/pages/admin/RecipientsPage.jsx");
+  const { DocumentsPage } = await vite.ssrLoadModule("/src/pages/admin/DocumentsPage.jsx");
+  const { DistributionPage } = await vite.ssrLoadModule("/src/pages/admin/DistributionPage.jsx");
+  const { AuditLedgerPage } = await vite.ssrLoadModule("/src/pages/admin/AuditLedgerPage.jsx");
+  const { SettingsPage } = await vite.ssrLoadModule("/src/pages/SettingsPage.jsx");
+  const { NotFoundPage } = await vite.ssrLoadModule("/src/pages/NotFoundPage.jsx");
+
+  const ovHtml = renderToStaticMarkup(
+    React.createElement(
+      StaticRouter,
+      { location: "/" },
+      React.createElement(OverviewPage, {
+        connectionState: "connected",
+        healthData: {
+          application: "VERITAS",
+          version: "0.1.0",
+          mode: "offline",
+          database: { engine: "sqlite", status: "connected", schema_version: "0.1.0" },
+        },
+        infoData: { modules: [] },
+      })
+    )
+  );
+  assert.ok(ovHtml.includes("Security Operations Overview"));
+  assert.ok(ovHtml.includes("Registered Recipients"));
+
+  const recHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/recipients" }, React.createElement(RecipientsPage))
+  );
+  assert.ok(recHtml.includes("Authorized Recipients &amp; Public-Key Directory"));
+  assert.ok(recHtml.includes("Register Recipient"));
+
+  const docHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/documents" }, React.createElement(DocumentsPage))
+  );
+  assert.ok(docHtml.includes("Encrypted Document Vault &amp; Upload"));
+  assert.ok(docHtml.includes("Encrypt &amp; Seal Envelopes"));
+
+  const distHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/distribution" }, React.createElement(DistributionPage))
+  );
+  assert.ok(distHtml.includes("Key Envelope Distribution Matrix"));
+
+  const ledHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/audit-ledger" }, React.createElement(AuditLedgerPage))
+  );
+  assert.ok(ledHtml.includes("Four-Validator Replicated Provenance Ledger"));
+
+  const setHtml = renderToStaticMarkup(
+    React.createElement(
+      StaticRouter,
+      { location: "/settings" },
+      React.createElement(SettingsPage, { connectionState: "connected", healthData: { mode: "offline" } })
+    )
+  );
+  assert.ok(setHtml.includes("Platform Configuration &amp; Boundaries"));
+  assert.ok(setHtml.includes("127.0.0.1"));
+
+  const nfHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/unknown" }, React.createElement(NotFoundPage))
+  );
+  assert.ok(nfHtml.includes("Unmapped Security Route"));
+});

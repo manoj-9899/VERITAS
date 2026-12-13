@@ -190,10 +190,12 @@ test("investigationsApi builds expected endpoints and normalizes backend/network
   assert.equal(serverErr.status, 413);
 });
 
-test("Sidebar keeps administrator routes intact and renders Investigator Console links", async () => {
+test("Sidebar scopes navigation strictly to active role and keeps a single role switcher in TopHeader", async () => {
   const { Sidebar } = await vite.ssrLoadModule("/src/components/layout/Sidebar.jsx");
-  const html = renderToStaticMarkup(
-    React.createElement(StaticRouter, { location: "/investigations" }, React.createElement(Sidebar))
+  const { TopHeader } = await vite.ssrLoadModule("/src/components/layout/TopHeader.jsx");
+
+  const adminSidebarHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/" }, React.createElement(Sidebar))
   );
   for (const label of [
     "Overview",
@@ -202,12 +204,44 @@ test("Sidebar keeps administrator routes intact and renders Investigator Console
     "Distribution",
     "Audit Ledger",
     "Settings",
-    "Investigator Overview",
-    "New Investigation",
-    "Investigation History",
   ]) {
-    assert.ok(html.includes(label), `Missing sidebar item: ${label}`);
+    assert.ok(adminSidebarHtml.includes(label), `Missing admin sidebar item: ${label}`);
   }
+  for (const label of ["Investigator Overview", "New Investigation", "Investigation History"]) {
+    assert.equal(adminSidebarHtml.includes(label), false, `Unexpected investigator item in admin sidebar: ${label}`);
+  }
+  assert.equal(adminSidebarHtml.includes("Switch"), false);
+
+  const invSidebarHtml = renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: "/investigations" }, React.createElement(Sidebar))
+  );
+  for (const label of ["Investigator Overview", "New Investigation", "Investigation History"]) {
+    assert.ok(invSidebarHtml.includes(label), `Missing investigator sidebar item: ${label}`);
+  }
+  for (const label of ["Documents", "Recipients", "Distribution", "Audit Ledger"]) {
+    assert.equal(invSidebarHtml.includes(label), false, `Unexpected admin item in investigator sidebar: ${label}`);
+  }
+  assert.equal(invSidebarHtml.includes("Switch"), false);
+
+  const headerHtml = renderToStaticMarkup(
+    React.createElement(
+      StaticRouter,
+      { location: "/investigations/reports/1111" },
+      React.createElement(TopHeader, {
+        pageTitle: "Attribution Report Details",
+        connectionState: "connected",
+        mode: "offline",
+        isMobileMenuOpen: false,
+        onOpenMobileMenu: () => {},
+        onRefreshHealth: () => {},
+      })
+    )
+  );
+  assert.ok(headerHtml.includes("Switch console role"));
+  assert.ok(headerHtml.includes("Investigator"));
+  assert.ok(headerHtml.includes("History"));
+  assert.ok(headerHtml.includes("Attribution Report Details"));
+  assert.ok(headerHtml.includes("New Investigation"));
 });
 
 test("NewInvestigationPage renders upload zone, non-retention policy, and no stale report", async () => {
@@ -433,6 +467,10 @@ test("adminApi builds real backend routes without invented endpoints", async () 
   await adminApi.anchorPendingLedgerEvents(["ev-1"], mockClient);
   assert.equal(calls[7].url, "/api/ledger/anchor");
   assert.deepEqual(calls[7].body, { event_ids: ["ev-1"] });
+
+  await adminApi.submitProvenanceEvent({ event: { event_id: "ev-1" }, signature_b64: "SIG" }, mockClient);
+  assert.equal(calls[8].url, "/api/provenance");
+  assert.deepEqual(calls[8].body, { event: { event_id: "ev-1" }, signature_b64: "SIG" });
 });
 
 test("Administrator Console pages, SettingsPage, and NotFoundPage render cleanly", async () => {
@@ -444,24 +482,40 @@ test("Administrator Console pages, SettingsPage, and NotFoundPage render cleanly
   const { SettingsPage } = await vite.ssrLoadModule("/src/pages/SettingsPage.jsx");
   const { NotFoundPage } = await vite.ssrLoadModule("/src/pages/NotFoundPage.jsx");
 
+  const { AppShell } = await vite.ssrLoadModule("/src/components/layout/AppShell.jsx");
+  const shellHtml = renderToStaticMarkup(
+    React.createElement(
+      StaticRouter,
+      { location: "/" },
+      React.createElement(
+        AppShell,
+        { pageTitle: "Security Overview", connectionState: "connected", healthData: { mode: "offline" } },
+        React.createElement("div", null, "Body")
+      )
+    )
+  );
+  assert.ok(shellHtml.includes("bg-[#F7F6F2]"));
+  assert.ok(shellHtml.includes("Backend Online"));
+  assert.ok(shellHtml.includes("Encrypt Document"));
+
   const ovHtml = renderToStaticMarkup(
     React.createElement(
       StaticRouter,
       { location: "/" },
       React.createElement(OverviewPage, {
         connectionState: "connected",
-        healthData: {
-          application: "VERITAS",
-          version: "0.1.0",
-          mode: "offline",
-          database: { engine: "sqlite", status: "connected", schema_version: "0.1.0" },
-        },
-        infoData: { modules: [] },
       })
     )
   );
-  assert.ok(ovHtml.includes("Security Operations Overview"));
+  assert.ok(ovHtml.includes("Security Overview"));
   assert.ok(ovHtml.includes("Registered Recipients"));
+  assert.ok(ovHtml.includes("Encrypted Documents"));
+  assert.ok(ovHtml.includes("Validator Quorum"));
+  assert.ok(ovHtml.includes("Download Package"));
+  assert.ok(ovHtml.includes("Investigate Leaked PDF"));
+  assert.ok(ovHtml.includes("Recent Activity"));
+  assert.equal(ovHtml.includes("Backend &amp; SQLite Telemetry"), false);
+  assert.equal(ovHtml.includes("Subsystem Integrity Inventory"), false);
 
   const recHtml = renderToStaticMarkup(
     React.createElement(StaticRouter, { location: "/recipients" }, React.createElement(RecipientsPage))
@@ -484,6 +538,7 @@ test("Administrator Console pages, SettingsPage, and NotFoundPage render cleanly
     React.createElement(StaticRouter, { location: "/audit-ledger" }, React.createElement(AuditLedgerPage))
   );
   assert.ok(ledHtml.includes("Four-Validator Replicated Provenance Ledger"));
+  assert.ok(ledHtml.includes("Import Provenance JSON"));
 
   const setHtml = renderToStaticMarkup(
     React.createElement(
@@ -499,4 +554,153 @@ test("Administrator Console pages, SettingsPage, and NotFoundPage render cleanly
     React.createElement(StaticRouter, { location: "/unknown" }, React.createElement(NotFoundPage))
   );
   assert.ok(nfHtml.includes("Unmapped Security Route"));
+});
+
+test("Recipient registration identity import, payload transformation, and error classification", async () => {
+  const { normalizeApiError, resolveSubmitErrorMessage } = await vite.ssrLoadModule(
+    "/src/api/client.js"
+  );
+  const { registerRecipient } = await vite.ssrLoadModule("/src/api/adminApi.js");
+  const { parsePublicIdentityBundle, buildRecipientRegistrationPayload } =
+    await vite.ssrLoadModule("/src/pages/admin/RecipientsPage.jsx");
+
+  // 1. Valid desktop exported public identity JSON parsing & payload transformation
+  const sampleBundle = JSON.stringify({
+    identity_id: "2334877c-8b9e-4f21-a163-9881a6947429",
+    identity_version: "veritas-identity-v1",
+    kem_algorithm: "ML-KEM-768",
+    kem_key_fingerprint: "a".repeat(64),
+    kem_public_key_b64: "KEM_B64_SAMPLE",
+    dsa_algorithm: "ML-DSA-65",
+    dsa_key_fingerprint: "b".repeat(64),
+    dsa_public_key_b64: "DSA_B64_SAMPLE",
+    registration_payload: {
+      kem_algorithm: "ML-KEM-768",
+      kem_public_key_b64: "KEM_B64_SAMPLE",
+      dsa_algorithm: "ML-DSA-65",
+      dsa_public_key_b64: "DSA_B64_SAMPLE",
+    },
+  });
+  const imported = parsePublicIdentityBundle(sampleBundle);
+  assert.equal(imported.kem_public_key_b64, "KEM_B64_SAMPLE");
+  assert.equal(imported.dsa_public_key_b64, "DSA_B64_SAMPLE");
+  assert.equal(imported.kem_key_fingerprint, "a".repeat(64));
+  assert.equal(imported.dsa_key_fingerprint, "b".repeat(64));
+
+  const submitPayload = buildRecipientRegistrationPayload({
+    recipient_code: " REC-ALICE-01 ",
+    full_name: " Alice Vance ",
+    email: " alice@org.local ",
+    department: " Forensics ",
+    designation: " ",
+    ...imported,
+  });
+  assert.deepEqual(submitPayload, {
+    recipient_code: "REC-ALICE-01",
+    full_name: "Alice Vance",
+    email: "alice@org.local",
+    department: "Forensics",
+    kem_algorithm: "ML-KEM-768",
+    kem_public_key_b64: "KEM_B64_SAMPLE",
+    kem_key_fingerprint: "a".repeat(64),
+    dsa_algorithm: "ML-DSA-65",
+    dsa_public_key_b64: "DSA_B64_SAMPLE",
+    dsa_key_fingerprint: "b".repeat(64),
+  });
+
+  // 2. Rejects private vault export JSON and mismatched registration_payload
+  assert.throws(
+    () =>
+      parsePublicIdentityBundle(
+        JSON.stringify({ kem_secret_key_b64: "SECRET", kem_public_key_b64: "A", dsa_public_key_b64: "B" })
+      ),
+    /Refused private vault file/
+  );
+  assert.throws(
+    () =>
+      parsePublicIdentityBundle(
+        JSON.stringify({
+          kem_public_key_b64: "AAA",
+          dsa_public_key_b64: "BBB",
+          registration_payload: { kem_public_key_b64: "DIFFERENT", dsa_public_key_b64: "BBB" },
+        })
+      ),
+    /Inconsistent public identity bundle/
+  );
+
+  // 3. Distinction across 422 validation, 409 conflict, 500 server error, and CORS/network errors
+  const valErr = normalizeApiError({
+    response: {
+      status: 422,
+      data: {
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Request validation failed: email: Invalid email address format.",
+          details: [
+            { loc: ["body", "email"], msg: "Value error, Invalid email address format." },
+          ],
+        },
+      },
+    },
+  });
+  assert.equal(valErr.status, 422);
+  assert.equal(valErr.isValidationError, true);
+  assert.equal(valErr.isNetworkError, false);
+  assert.match(valErr.message, /Invalid email address format/);
+
+  const dupErr = normalizeApiError({
+    response: {
+      status: 409,
+      data: { error: { code: "DUPLICATE_RECIPIENT_CODE", message: "Recipient code 'REC-ALICE-01' is already registered." } },
+    },
+  });
+  assert.equal(dupErr.status, 409);
+  assert.equal(dupErr.isConflictError, true);
+  assert.equal(dupErr.isNetworkError, false);
+
+  const serverErr = normalizeApiError({
+    response: {
+      status: 500,
+      data: { error: { code: "INTERNAL_SERVER_ERROR", message: "An unexpected internal error occurred." } },
+    },
+  });
+  assert.equal(serverErr.status, 500);
+  assert.equal(serverErr.isServerError, true);
+  assert.equal(serverErr.isNetworkError, false);
+
+  // 4. Mocked registerRecipient propagation for validation/conflict/server/network errors
+  const mockPostSuccess = {
+    post: async (_url, body) => ({ data: { id: "rec-uuid-1", ...body } }),
+  };
+  const okRes = await registerRecipient(submitPayload, mockPostSuccess);
+  assert.equal(okRes.recipient_code, "REC-ALICE-01");
+
+  const mockPostNetworkErr = {
+    post: async () => {
+      const err = new Error("Network Error");
+      err.code = "ERR_NETWORK";
+      throw err;
+    },
+  };
+  await assert.rejects(
+    () => registerRecipient(submitPayload, mockPostNetworkErr),
+    (err) => err.isNetworkError === true && err.code === "BACKEND_UNREACHABLE"
+  );
+
+  // When health succeeds despite ERR_NETWORK on POST, disambiguates CORS/aborted endpoint
+  const corsDiag = await resolveSubmitErrorMessage(
+    { isNetworkError: true, status: null },
+    { get: async () => ({ status: 200 }) }
+  );
+  assert.match(corsDiag, /Backend health check succeeded/);
+
+  const downDiag = await resolveSubmitErrorMessage(
+    { isNetworkError: true, status: null },
+    {
+      get: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    }
+  );
+  assert.match(downDiag, /Unable to reach VERITAS backend/);
 });

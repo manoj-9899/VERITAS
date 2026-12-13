@@ -9,6 +9,7 @@ import {
 import { formatBytes } from "../../api/investigationsApi.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { CopyableHash } from "../../components/investigations/CopyableHash.jsx";
+import { DataTable } from "../../components/ui/DataTable.jsx";
 import { PageHeader } from "../../components/ui/PageHeader.jsx";
 import { Panel } from "../../components/ui/Panel.jsx";
 import { EmptyState, ErrorBanner, LoadingState } from "../../components/ui/States.jsx";
@@ -78,9 +79,8 @@ export function DistributionPage() {
   const rows = matrixState.distributions || [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        breadcrumbs={[{ label: "Administrator Plane", to: "/" }, { label: "Distribution" }]}
         title="Key Envelope Distribution Matrix"
         description="Inspect single-ciphertext encryption bindings and download recipient-specific offline .zip packages containing individual ML-KEM-768 key envelopes."
         actions={
@@ -90,11 +90,11 @@ export function DistributionPage() {
               loadDocs();
               if (selectedDocId) loadMatrix(selectedDocId);
             }}
-            className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#394b69]"
+            className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
           >
             <RefreshCw
               aria-hidden="true"
-              className={`h-3.5 w-3.5 text-sky-400 ${docsState.loading ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 text-[#347A6A] ${docsState.loading ? "animate-spin" : ""}`}
             />
             <span>Refresh Matrix</span>
           </button>
@@ -116,22 +116,22 @@ export function DistributionPage() {
       ) : (
         <>
           <Panel
-            title="Select Protected Document"
+            title="Protected Document Selection"
             icon={FileLock2}
             headingId="select-dist-doc-heading"
           >
             <div className="flex flex-wrap items-center gap-3">
-              <label htmlFor="dist-doc-select" className="text-xs font-medium text-slate-300">
-                Document:
+              <label htmlFor="dist-doc-select" className="text-xs font-medium text-[#202824]">
+                Active Document:
               </label>
               <select
                 id="dist-doc-select"
                 value={selectedDocId}
                 onChange={(e) => loadMatrix(e.target.value)}
-                className="min-w-[16rem] flex-1 rounded-md border border-[#26344b] bg-[#060911] px-3 py-2 text-xs text-slate-100"
+                className="vt-input min-w-[16rem] flex-1 px-3 py-2 text-xs"
               >
                 {docsState.items.map((d) => (
-                  <option key={d.id} value={d.id} className="bg-[#0b101b]">
+                  <option key={d.id} value={d.id} className="bg-[#FFFFFF]">
                     {d.title} ({d.original_filename}) · {d.distribution_count} envelope(s)
                   </option>
                 ))}
@@ -147,17 +147,17 @@ export function DistributionPage() {
             <>
               <Panel
                 title={`Single-Ciphertext Security Binding · ${detail.title}`}
-                subtitle="Shared encrypted blob paired with isolated recipient key envelopes"
+                subtitle="Shared encrypted artifact paired with isolated per-recipient key wrapping"
                 icon={ShieldCheck}
                 badge={<StatusBadge variant="verified" label={detail.encryption_algorithm} />}
                 headingId="doc-binding-heading"
               >
                 <div className="grid gap-4 md:grid-cols-3">
                   <div className="veritas-subpanel p-3.5">
-                    <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                      Original PDF Size / Encrypted Size
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
+                      Original → Encrypted Size
                     </p>
-                    <p className="mt-1 font-mono text-xs text-[#eef2f7] tabular-nums">
+                    <p className="mt-1.5 font-mono text-xs font-medium text-[#202824] tabular-nums">
                       {formatBytes(detail.file_size_bytes)} →{" "}
                       {detail.encrypted_size_bytes != null
                         ? formatBytes(detail.encrypted_size_bytes)
@@ -165,18 +165,18 @@ export function DistributionPage() {
                     </p>
                   </div>
                   <div className="veritas-subpanel p-3.5">
-                    <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                      Shared Encrypted Artifact SHA-256
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
+                      Shared Ciphertext SHA-256
                     </p>
-                    <div className="mt-1">
+                    <div className="mt-1.5">
                       <CopyableHash value={detail.encrypted_sha256} label="encrypted SHA-256" />
                     </div>
                   </div>
                   <div className="veritas-subpanel p-3.5">
-                    <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
                       Envelope Format Version
                     </p>
-                    <p className="mt-1 font-mono text-xs text-sky-300">
+                    <p className="mt-1.5 font-mono text-xs font-medium text-[#347A6A]">
                       {detail.envelope_version}
                     </p>
                   </div>
@@ -185,72 +185,68 @@ export function DistributionPage() {
 
               <Panel
                 title={`Recipient Distribution Envelopes (${rows.length})`}
-                subtitle="GET /api/documents/{id}/distributions"
+                subtitle="Download a recipient-specific .zip bundle or verify revoked recipients are blocked"
                 icon={Send}
                 headingId="envelope-table-heading"
+                noPadding
               >
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#1c2638] text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                        <th className="py-2.5 pr-4 font-semibold">Recipient</th>
-                        <th className="py-2.5 pr-4 font-semibold">Key Wrapping</th>
-                        <th className="py-2.5 pr-4 font-semibold">Envelope Status</th>
-                        <th className="py-2.5 pr-4 font-semibold">Recipient Status</th>
-                        <th className="py-2.5 text-right font-semibold">Offline Package</th>
+                <DataTable
+                  columns={[
+                    { key: "recipient", label: "Recipient" },
+                    { key: "wrapping", label: "Key Wrapping" },
+                    { key: "envStatus", label: "Envelope Status" },
+                    { key: "recStatus", label: "Recipient Status" },
+                    { key: "pkg", label: "Offline Package", align: "right" },
+                  ]}
+                >
+                  {rows.map((row) => {
+                    const downloadAvailable = row.distribution_status === "active";
+                    return (
+                      <tr key={row.distribution_id} className="transition-colors hover:bg-[#F7F6F2]">
+                        <td className="px-5 py-3">
+                          <p className="font-medium text-[#202824]">{row.full_name}</p>
+                          <p className="mt-0.5 font-mono text-[11px] text-[#347A6A]">
+                            {row.recipient_code}
+                          </p>
+                        </td>
+                        <td className="px-5 py-3 font-mono text-[11px] text-[#202824]">
+                          <p>{row.kem_algorithm}</p>
+                          <p className="text-[#69736D]">
+                            {row.hkdf_algorithm} → {row.wrapping_algorithm}
+                          </p>
+                        </td>
+                        <td className="px-5 py-3">
+                          <StatusBadge
+                            variant={row.distribution_status === "active" ? "verified" : "revoked"}
+                            label={row.distribution_status}
+                          />
+                        </td>
+                        <td className="px-5 py-3">
+                          <StatusBadge
+                            variant={row.recipient_status === "active" ? "active" : "revoked"}
+                            label={row.recipient_status}
+                          />
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          {downloadAvailable ? (
+                            <a
+                              href={getDistributionPackageUrl(detail.id, row.recipient_id)}
+                              download
+                              className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
+                            >
+                              <Download aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
+                              <span>Download .zip</span>
+                            </a>
+                          ) : (
+                            <span className="font-mono text-[11px] text-[#C34D4D]">
+                              Package Disabled
+                            </span>
+                          )}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1c2638]">
-                      {rows.map((row) => {
-                        const downloadAvailable = row.distribution_status === "active";
-                        return (
-                          <tr key={row.distribution_id} className="hover:bg-[#101726]/70">
-                            <td className="py-3 pr-4">
-                              <p className="font-semibold text-[#eef2f7]">{row.full_name}</p>
-                              <p className="mt-0.5 font-mono text-[11px] text-sky-300">
-                                {row.recipient_code}
-                              </p>
-                            </td>
-                            <td className="py-3 pr-4 font-mono text-[11px] text-slate-300">
-                              <p>{row.kem_algorithm}</p>
-                              <p className="text-[#93a3ba]">
-                                {row.hkdf_algorithm} → {row.wrapping_algorithm}
-                              </p>
-                            </td>
-                            <td className="py-3 pr-4">
-                              <StatusBadge
-                                variant={row.distribution_status === "active" ? "verified" : "revoked"}
-                                label={row.distribution_status}
-                              />
-                            </td>
-                            <td className="py-3 pr-4">
-                              <StatusBadge
-                                variant={row.recipient_status === "active" ? "active" : "revoked"}
-                                label={row.recipient_status}
-                              />
-                            </td>
-                            <td className="py-3 text-right">
-                              {downloadAvailable ? (
-                                <a
-                                  href={getDistributionPackageUrl(detail.id, row.recipient_id)}
-                                  download
-                                  className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
-                                >
-                                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                                  <span>Download .zip</span>
-                                </a>
-                              ) : (
-                                <span className="font-mono text-[11px] text-rose-300">
-                                  Package Disabled
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                    );
+                  })}
+                </DataTable>
               </Panel>
             </>
           ) : null}

@@ -102,7 +102,7 @@ class VerifyWatermarkScreen(QWidget):
         )
         key_row.addWidget(self.auth_key_input, stretch=1)
 
-        self.extract_btn = QPushButton("Extract & Verify Watermark")
+        self.extract_btn = QPushButton("Extract && Verify Watermark")
         self.extract_btn.setObjectName("PrimaryButton")
         self.extract_btn.setEnabled(False)
         self.extract_btn.clicked.connect(self._handle_extract)
@@ -225,7 +225,7 @@ class VerifyWatermarkScreen(QWidget):
     def _on_extract_failed(self, error_msg: str) -> None:
         self.status_label.setText("Status: Extraction error")
         self.details_label.setText(error_msg)
-        self.feedback_label.setStyleSheet("color: #fda4af; font-size: 12px;")
+        self.feedback_label.setStyleSheet("color: #C34D4D; font-size: 12px;")
         self.feedback_label.setText(error_msg)
         self.feedback_frame.show()
 

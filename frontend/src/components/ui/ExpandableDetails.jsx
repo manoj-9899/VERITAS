@@ -6,15 +6,15 @@ import { ChevronDown } from "lucide-react";
  */
 export function ExpandableDetails({ title = "Technical Details", children }) {
   return (
-    <details className="group rounded-lg border border-[#1c2638] bg-[#080d17]">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:text-sky-300">
+    <details className="group rounded-md border border-[#E5E5DE] bg-[#F7F6F2]">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-[#202824] transition-colors hover:text-[#347A6A]">
         <span>{title}</span>
         <ChevronDown
           aria-hidden="true"
-          className="h-4 w-4 text-[#93a3ba] transition-transform duration-150 group-open:rotate-180"
+          className="h-4 w-4 text-[#69736D] transition-transform duration-150 group-open:rotate-180"
         />
       </summary>
-      <div className="border-t border-[#1c2638] p-3.5">{children}</div>
+      <div className="border-t border-[#E5E5DE] bg-[#FFFFFF] p-3.5">{children}</div>
     </details>
   );
 }

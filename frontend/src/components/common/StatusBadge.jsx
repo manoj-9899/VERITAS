@@ -9,51 +9,52 @@ import {
 
 const VARIANT_STYLES = {
   connected: {
-    classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+    classes: "border-[#27845B]/25 bg-[#EAF5EF] text-[#27845B]",
     Icon: CheckCircle2,
     liveDot: true,
+    dotClass: "bg-[#27845B]",
   },
   verified: {
-    classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+    classes: "border-[#27845B]/25 bg-[#EAF5EF] text-[#27845B]",
     Icon: CheckCircle2,
   },
   active: {
-    classes: "border-sky-500/35 bg-sky-500/10 text-sky-300",
+    classes: "border-[#4779A8]/25 bg-[#EDF3F9] text-[#4779A8]",
     Icon: CheckCircle2,
   },
   warning: {
-    classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    classes: "border-[#B7791F]/25 bg-[#FDF6E7] text-[#B7791F]",
     Icon: AlertTriangle,
   },
   pending: {
-    classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    classes: "border-[#B7791F]/25 bg-[#FDF6E7] text-[#B7791F]",
     Icon: Clock,
   },
   error: {
-    classes: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    classes: "border-[#C34D4D]/25 bg-[#FCEAEA] text-[#C34D4D]",
     Icon: ShieldAlert,
   },
   revoked: {
-    classes: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    classes: "border-[#C34D4D]/25 bg-[#FCEAEA] text-[#C34D4D]",
     Icon: ShieldAlert,
   },
   disconnected: {
-    classes: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+    classes: "border-[#C34D4D]/25 bg-[#FCEAEA] text-[#C34D4D]",
     Icon: WifiOff,
   },
   checking: {
-    classes: "border-sky-500/35 bg-sky-500/10 text-sky-300",
+    classes: "border-[#4779A8]/25 bg-[#EDF3F9] text-[#4779A8]",
     Icon: Loader2,
     spin: true,
   },
   neutral: {
-    classes: "border-[#26344b] bg-[#101726] text-slate-300",
+    classes: "border-[#E5E5DE] bg-[#F0EFE9] text-[#69736D]",
     Icon: Clock,
   },
 };
 
 /**
- * Accessible status pill that pairs clear semantic color with iconography and explicit text.
+ * Restrained semantic status pill pairing Light Editorial tints with subtle icon or dot indicators.
  */
 export function StatusBadge({ variant = "neutral", label, className = "" }) {
   const style = VARIANT_STYLES[variant] || VARIANT_STYLES.neutral;
@@ -61,17 +62,17 @@ export function StatusBadge({ variant = "neutral", label, className = "" }) {
 
   return (
     <span
-      className={`veritas-surface-border inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium tracking-wide ${style.classes} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium tracking-wide ${style.classes} ${className}`}
     >
       {style.liveDot ? (
         <span
           aria-hidden="true"
-          className="vt-live-dot h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+          className={`vt-live-dot h-1.5 w-1.5 shrink-0 rounded-full ${style.dotClass}`}
         />
       ) : (
         <Icon
           aria-hidden="true"
-          className={`h-3.5 w-3.5 shrink-0 ${style.spin ? "animate-spin" : ""}`}
+          className={`h-3 w-3 shrink-0 ${style.spin ? "animate-spin" : ""}`}
         />
       )}
       <span>{label}</span>

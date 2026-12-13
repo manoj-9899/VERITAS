@@ -1,8 +1,9 @@
-import { ArrowRight, Clock3, ShieldCheck } from "lucide-react";
+import { ArrowRight, Clock3, Fingerprint, ShieldCheck } from "lucide-react";
 import { Link } from "react-router";
 import { StatusBadge } from "../common/StatusBadge.jsx";
-import { EmptyState, ErrorBanner, LoadingState } from "../ui/States.jsx";
+import { DataTable } from "../ui/DataTable.jsx";
 import { Panel } from "../ui/Panel.jsx";
+import { EmptyState, ErrorBanner, LoadingState } from "../ui/States.jsx";
 
 function provenanceBadgeVariant(status) {
   if (status === "anchored") return "verified";
@@ -11,8 +12,22 @@ function provenanceBadgeVariant(status) {
   return "neutral";
 }
 
+function formatActivityStatus(ev) {
+  if (ev.ledger_status === "anchored" && ev.anchored_block_height != null) {
+    return `Anchored #${ev.anchored_block_height}`;
+  }
+  if (ev.ledger_status === "pending_ledger") return "Pending Ledger";
+  if (ev.ledger_status === "proposed") return "Proposed";
+  return ev.ledger_status;
+}
+
+function formatTimestamp(ts) {
+  if (!ts) return "—";
+  return ts.replace("T", " ").replace(/\.\d+Z$/, " UTC").replace(/Z$/, " UTC");
+}
+
 /**
- * Displays actual backend DECRYPTION_PROVENANCE records (no simulated feed entries).
+ * Clean chronological activity table driven strictly by actual backend DECRYPTION_PROVENANCE records.
  */
 export function RecentActivityPanel({
   events = [],
@@ -21,61 +36,77 @@ export function RecentActivityPanel({
 }) {
   return (
     <Panel
-      title="Recent Decryption Provenance"
-      subtitle="Live signed recipient events from GET /api/provenance"
-      icon={Clock3}
+      title="Recent Activity"
+      subtitle="Chronological provenance receipts and ledger anchors"
       actions={
         <Link
           to="/audit-ledger"
-          className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300"
+          className="inline-flex items-center gap-1 text-xs font-medium text-[#347A6A] transition-colors hover:text-[#286454]"
         >
-          <span>Ledger View</span>
-          <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>View Audit Ledger →</span>
         </Link>
       }
       headingId="recent-activity-heading"
+      noPadding
     >
       {loading ? (
-        <LoadingState label="Fetching provenance events..." />
+        <div className="p-5">
+          <LoadingState label="Loading chronological provenance activity..." />
+        </div>
       ) : error ? (
-        <ErrorBanner title="Provenance feed unavailable" message={error} />
+        <div className="p-5">
+          <ErrorBanner title="Activity log unavailable" message={error} />
+        </div>
       ) : events.length === 0 ? (
-        <EmptyState
-          icon={ShieldCheck}
-          title="No Provenance Events Recorded"
-          description="Events appear here once a recipient decrypts an offline .zip package on desktop and submits their ML-DSA-65 signed provenance receipt."
-        />
+        <div className="p-5">
+          <EmptyState
+            icon={ShieldCheck}
+            title="No Recent Activity Recorded"
+            description="Provenance receipts appear here once a recipient decrypts an offline .zip package on desktop and submits their ML-DSA-65 signature."
+          />
+        </div>
       ) : (
-        <ul className="space-y-2.5">
+        <DataTable
+          minWidthClass="min-w-[680px]"
+          columns={[
+            { key: "type", label: "Activity Type" },
+            { key: "desc", label: "Description & Provenance" },
+            { key: "ts", label: "Timestamp" },
+            { key: "status", label: "Status", align: "right" },
+          ]}
+        >
           {events.map((ev) => (
-            <li
-              key={ev.event_id}
-              className="veritas-subpanel flex flex-wrap items-center justify-between gap-3 p-3.5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-[#eef2f7]">
-                    WM {ev.watermark_id.slice(0, 12)}…
-                  </span>
-                  <span className="rounded border border-[#26344b] bg-[#0b101b] px-1.5 py-0.5 font-mono text-[10px] text-[#93a3ba]">
-                    {ev.signature_algorithm}
-                  </span>
-                </div>
-                <p className="mt-1 truncate font-mono text-[11px] text-[#93a3ba]">
-                  Event {ev.event_id} · {ev.event_timestamp}
-                </p>
-              </div>
-              <StatusBadge
-                variant={provenanceBadgeVariant(ev.ledger_status)}
-                label={
-                  ev.anchored_block_height != null
-                    ? `${ev.ledger_status} · #${ev.anchored_block_height}`
-                    : ev.ledger_status
-                }
-              />
-            </li>
+            <tr key={ev.event_id} className="transition-colors hover:bg-[#F7F6F2]">
+              <td className="px-5 py-3.5">
+                <span className="inline-flex items-center gap-2 font-medium text-[#202824]">
+                  {ev.ledger_status === "anchored" ? (
+                    <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-[#69736D]" />
+                  ) : ev.ledger_status === "pending_ledger" ? (
+                    <Clock3 aria-hidden="true" className="h-4 w-4 shrink-0 text-[#69736D]" />
+                  ) : (
+                    <Fingerprint aria-hidden="true" className="h-4 w-4 shrink-0 text-[#69736D]" />
+                  )}
+                  <span>Provenance Receipt</span>
+                </span>
+              </td>
+              <td className="max-w-md px-5 py-3.5 font-mono text-xs text-[#69736D]">
+                <span className="block truncate">
+                  WM {ev.watermark_id.slice(0, 12)}… · {ev.signature_algorithm} · Event{" "}
+                  {ev.event_id.slice(0, 8)}…
+                </span>
+              </td>
+              <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-[#929A94] tabular-nums">
+                {formatTimestamp(ev.event_timestamp)}
+              </td>
+              <td className="px-5 py-3.5 text-right">
+                <StatusBadge
+                  variant={provenanceBadgeVariant(ev.ledger_status)}
+                  label={formatActivityStatus(ev)}
+                />
+              </td>
+            </tr>
           ))}
-        </ul>
+        </DataTable>
       )}
     </Panel>
   );

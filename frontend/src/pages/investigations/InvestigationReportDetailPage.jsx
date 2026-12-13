@@ -46,32 +46,27 @@ export function InvestigationReportDetailPage() {
   }, [load]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        breadcrumbs={[
-          { label: "Investigator Console", to: "/investigations" },
-          { label: "History", to: "/investigations/history" },
-          { label: "Report Detail" },
-        ]}
         title="Forensic Attribution Report"
         description={`Report Identifier: ${reportId || "—"}`}
         actions={
           <>
             <Link
               to="/investigations/history"
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#394b69]"
+              className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
             >
-              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 text-[#69736D]" />
               <span>Back to History</span>
             </Link>
             <button
               type="button"
               onClick={load}
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-500/40"
+              className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
             >
               <RefreshCw
                 aria-hidden="true"
-                className={`h-3.5 w-3.5 text-sky-400 ${state.loading ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 text-[#347A6A] ${state.loading ? "animate-spin" : ""}`}
               />
               <span>Re-Verify &amp; Refresh</span>
             </button>

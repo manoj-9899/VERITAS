@@ -24,20 +24,16 @@ import { PageHeader } from "../../components/ui/PageHeader.jsx";
 import { Panel } from "../../components/ui/Panel.jsx";
 import { EmptyState, ErrorBanner, LoadingState } from "../../components/ui/States.jsx";
 
-function statusToneClasses(status) {
+function mapReportBadgeVariant(status) {
   const tone = ATTRIBUTION_STATUS_META[status]?.tone || "error";
-  if (tone === "verified") {
-    return "border-emerald-500/35 bg-emerald-500/10 text-emerald-300";
-  }
-  if (tone === "warning") {
-    return "border-amber-500/35 bg-amber-500/10 text-amber-300";
-  }
-  return "border-rose-500/35 bg-rose-500/10 text-rose-300";
+  if (tone === "verified") return "verified";
+  if (tone === "warning") return "warning";
+  return "error";
 }
 
 /**
- * Investigator Console Overview: summarizes attribution flow, real backend counts,
- * live 4-validator availability, and recent metadata-only investigation reports.
+ * Investigator Forensic Overview: compact attribution metrics, live 4-validator readiness,
+ * and recent metadata-only investigation reports.
  */
 export function InvestigatorOverviewPage() {
   const [reportsState, setReportsState] = useState({
@@ -93,21 +89,20 @@ export function InvestigatorOverviewPage() {
     : "—";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        breadcrumbs={[{ label: "Investigator Console" }, { label: "Overview" }]}
         title="Investigator Forensic Overview"
-        description="Analyze suspected leaked PDFs by matching invisible DCT session watermarks to ML-DSA-65 signed provenance events and verifying 3-of-4 replicated validator quorum certificates."
+        description="Analyze suspected leaked PDFs by extracting invisible DCT session watermarks, verifying ML-DSA-65 provenance events, and auditing 3-of-4 validator quorum certificates."
         actions={
           <>
             <button
               type="button"
               onClick={refresh}
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#394b69]"
+              className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
             >
               <RefreshCw
                 aria-hidden="true"
-                className={`h-3.5 w-3.5 text-sky-400 ${
+                className={`h-3.5 w-3.5 text-[#347A6A] ${
                   reportsState.loading || ledgerState.loading ? "animate-spin" : ""
                 }`}
               />
@@ -116,7 +111,7 @@ export function InvestigatorOverviewPage() {
 
             <Link
               to="/investigations/new"
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-[#0284c7] px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+              className="vt-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
             >
               <PlusCircle aria-hidden="true" className="h-3.5 w-3.5" />
               <span>New Investigation</span>
@@ -126,12 +121,11 @@ export function InvestigatorOverviewPage() {
       />
 
       <section aria-label="Investigation metrics">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             title="Investigation Reports"
             value={totalReports}
             note={reportsState.error ? "Backend unavailable" : "Metadata-only backend reports"}
-            milestone="Live DB"
             icon={FileSearch}
             tone="sky"
           />
@@ -139,7 +133,6 @@ export function InvestigatorOverviewPage() {
             title="Verified Attributions"
             value={verifiedCount}
             note="Passed extraction, sig & quorum"
-            milestone="Verified Only"
             icon={ShieldCheck}
             tone="emerald"
           />
@@ -147,7 +140,6 @@ export function InvestigatorOverviewPage() {
             title="Unverified / Negative"
             value={unverifiedCount}
             note="Pending, missing, or failed checks"
-            milestone="Real Outcomes"
             icon={AlertTriangle}
             tone="amber"
           />
@@ -163,14 +155,14 @@ export function InvestigatorOverviewPage() {
                   ? "Validators / backend unreachable"
                   : "Checking validators..."
             }
-            milestone="3-of-4 Quorum"
             icon={Layers}
             tone={ledgerState.data?.healthy_for_commit ? "emerald" : "amber"}
+            showDot={Boolean(ledgerState.data)}
           />
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_1.35fr]">
+      <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
         <Panel
           title="Ledger & Validator Readiness"
           subtitle="Live consensus node telemetry"
@@ -197,18 +189,18 @@ export function InvestigatorOverviewPage() {
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="veritas-subpanel p-3">
-                  <span className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
                     Committed Height
                   </span>
-                  <p className="mt-1 font-mono text-sm font-semibold text-[#eef2f7] tabular-nums">
+                  <p className="mt-1 font-mono text-sm font-semibold text-[#202824] tabular-nums">
                     #{ledgerState.data.committed_height}
                   </p>
                 </div>
                 <div className="veritas-subpanel p-3">
-                  <span className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                    Pending Provenance Events
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
+                    Pending Provenance
                   </span>
-                  <p className="mt-1 font-mono text-sm font-semibold text-[#eef2f7] tabular-nums">
+                  <p className="mt-1 font-mono text-sm font-semibold text-[#202824] tabular-nums">
                     {ledgerState.data.pending_events_count}
                   </p>
                 </div>
@@ -222,15 +214,15 @@ export function InvestigatorOverviewPage() {
                   >
                     <div className="flex items-center gap-2">
                       {val.reachable && val.fingerprint_verified ? (
-                        <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />
+                        <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#27845B]" />
                       ) : (
-                        <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-rose-400" />
+                        <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-[#C34D4D]" />
                       )}
-                      <span className="font-mono font-medium text-[#eef2f7]">
+                      <span className="font-mono font-medium text-[#202824]">
                         {val.validator_id}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-[#93a3ba] tabular-nums">
+                    <span className="font-mono text-[11px] text-[#69736D] tabular-nums">
                       {val.reachable ? `height #${val.height} · ${val.status}` : val.status}
                     </span>
                   </li>
@@ -247,10 +239,9 @@ export function InvestigatorOverviewPage() {
           actions={
             <Link
               to="/investigations/history"
-              className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#347A6A] hover:text-[#286454]"
             >
-              <span>View All History</span>
-              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>View All History →</span>
             </Link>
           }
           headingId="recent-investigations-heading"
@@ -271,7 +262,7 @@ export function InvestigatorOverviewPage() {
               action={
                 <Link
                   to="/investigations/new"
-                  className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-[#0284c7] px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+                  className="vt-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
                 >
                   <PlusCircle aria-hidden="true" className="h-3.5 w-3.5" />
                   <span>Start First Investigation</span>
@@ -287,28 +278,25 @@ export function InvestigatorOverviewPage() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${statusToneClasses(
-                          item.overall_attribution_status
-                        )}`}
-                      >
-                        {item.overall_attribution_status}
-                      </span>
-                      <span className="font-mono text-[11px] text-[#93a3ba]">
+                      <StatusBadge
+                        variant={mapReportBadgeVariant(item.overall_attribution_status)}
+                        label={item.overall_attribution_status}
+                      />
+                      <span className="font-mono text-[11px] text-[#929A94] tabular-nums">
                         {formatUtcDisplay(item.created_at)}
                       </span>
                     </div>
-                    <p className="mt-1.5 truncate font-mono text-xs text-slate-200">
+                    <p className="mt-1.5 truncate font-mono text-xs text-[#202824]">
                       Report: {item.report_id}
                       {item.watermark_id ? ` · WM: ${item.watermark_id}` : ""}
                     </p>
                   </div>
                   <Link
                     to={`/investigations/reports/${item.report_id}`}
-                    className="vt-action-btn inline-flex shrink-0 items-center gap-1 rounded-md border border-[#26344b] bg-[#0b101b] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/40 hover:text-sky-300"
+                    className="vt-btn-secondary inline-flex shrink-0 items-center gap-1 px-3 py-1.5 text-xs"
                   >
                     <span>Open Report</span>
-                    <ArrowRight aria-hidden="true" className="h-3 w-3" />
+                    <ArrowRight aria-hidden="true" className="h-3 w-3 text-[#347A6A]" />
                   </Link>
                 </li>
               ))}

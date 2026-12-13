@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   FileUp,
   History,
   Info,
@@ -20,9 +19,10 @@ import {
 import { AttributionReportView } from "../../components/investigations/AttributionReportView.jsx";
 import { PageHeader } from "../../components/ui/PageHeader.jsx";
 import { Panel } from "../../components/ui/Panel.jsx";
+import { ErrorBanner } from "../../components/ui/States.jsx";
 
 /**
- * Interactive suspected-leak PDF intake, explicit submission, honest synchronous loading state,
+ * Interactive suspected-leak PDF intake, explicit submission, synchronous loading posture,
  * and immediate inspection of the resulting ForensicAttributionReport.
  */
 export function NewInvestigationPage() {
@@ -112,30 +112,26 @@ export function NewInvestigationPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        breadcrumbs={[
-          { label: "Investigator Console", to: "/investigations" },
-          { label: "New Investigation" },
-        ]}
         title="New Forensic Attribution Investigation"
         description="Select a suspected leaked PDF and explicitly trigger watermark extraction, ML-DSA-65 signature verification, and 3-of-4 validator quorum auditing."
         actions={
           <Link
             to="/investigations/history"
-            className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-[#394b69]"
+            className="vt-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
           >
-            <History aria-hidden="true" className="h-3.5 w-3.5 text-sky-400" />
+            <History aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
             <span>View Investigation History</span>
           </Link>
         }
       />
 
       <Panel
-        title="1. Select Suspected Leaked PDF"
+        title="Select Suspected Leaked PDF"
         icon={FileUp}
         badge={
-          <span className="font-mono text-xs text-[#93a3ba]">
+          <span className="font-mono text-xs text-[#69736D]">
             PDF only · Max {formatBytes(maxUploadBytes)}
           </span>
         }
@@ -160,8 +156,8 @@ export function NewInvestigationPage() {
           onDrop={handleDrop}
           className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors ${
             isDragOver
-              ? "border-sky-400 bg-sky-500/10"
-              : "border-[#26344b] bg-[#060911] hover:border-sky-500/50 hover:bg-[#080d18]"
+              ? "border-[#347A6A] bg-[#E8F1ED]"
+              : "border-[#E5E5DE] bg-[#F7F6F2] hover:border-[#347A6A]/60 hover:bg-[#F0EFE9]/60"
           } ${isSubmitting ? "cursor-not-allowed opacity-60" : ""}`}
         >
           <input
@@ -172,41 +168,37 @@ export function NewInvestigationPage() {
             onChange={(e) => handleSelectFile(e.target.files?.[0] || null)}
             className="sr-only"
           />
-          <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400">
+          <div className="flex h-11 w-11 items-center justify-center rounded-md border border-[#347A6A]/25 bg-[#E8F1ED] text-[#347A6A]">
             <FileUp aria-hidden="true" className="h-5 w-5" />
           </div>
-          <p className="mt-3.5 text-sm font-medium text-[#eef2f7]">
-            Drag and drop a suspected leaked <code className="font-mono text-sky-300">.pdf</code> here, or click to browse
+          <p className="mt-3.5 text-sm font-medium text-[#202824]">
+            Drag and drop a suspected leaked <code className="font-mono text-[#347A6A]">.pdf</code> here, or click to browse
           </p>
-          <p className="mt-1 text-xs text-[#93a3ba]">
+          <p className="mt-1 text-xs text-[#69736D]">
             Client checks extension and size prior to transmission; explicit submission required.
           </p>
         </div>
 
-        <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/5 p-3.5 text-xs text-slate-300">
-          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+        <div className="mt-4 flex items-start gap-2.5 rounded-md border border-[#4779A8]/25 bg-[#EDF3F9] p-3.5 text-xs text-[#69736D]">
+          <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#4779A8]" />
           <span>
-            <strong className="text-[#eef2f7]">Privacy &amp; Retention Policy:</strong> Uploaded
+            <strong className="text-[#202824]">Privacy &amp; Retention Policy:</strong> Uploaded
             PDFs are processed in memory for watermark extraction and cryptographic attribution; raw
             leaked document bytes are not stored in the backend database or filesystem by default.
           </span>
         </div>
 
         {validationError && (
-          <div
-            role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200"
-          >
-            <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <span>{validationError}</span>
+          <div className="mt-4">
+            <ErrorBanner title="Invalid PDF selection" message={validationError} />
           </div>
         )}
 
         {selectedFile && (
           <div className="veritas-subpanel mt-4 flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-[#eef2f7]">{selectedFile.name}</p>
-              <p className="mt-0.5 font-mono text-xs text-[#93a3ba] tabular-nums">
+              <p className="truncate text-sm font-semibold text-[#202824]">{selectedFile.name}</p>
+              <p className="mt-0.5 font-mono text-xs text-[#69736D] tabular-nums">
                 Size: {formatBytes(selectedFile.size)} · Type: {selectedFile.type || "application/pdf"}
               </p>
             </div>
@@ -215,7 +207,7 @@ export function NewInvestigationPage() {
                 type="button"
                 disabled={isSubmitting}
                 onClick={handleClearFile}
-                className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#0b101b] px-3 py-2 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:text-rose-200 disabled:opacity-50"
+                className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#69736D] hover:border-[#C34D4D]/40 hover:text-[#C34D4D] disabled:opacity-50"
               >
                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>Remove / Replace</span>
@@ -224,7 +216,7 @@ export function NewInvestigationPage() {
                 type="button"
                 disabled={isSubmitting}
                 onClick={handleStartInvestigation}
-                className="vt-action-btn inline-flex items-center gap-2 rounded-md border border-sky-500/45 bg-[#0284c7] px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="vt-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <>
@@ -246,22 +238,22 @@ export function NewInvestigationPage() {
       {isSubmitting && (
         <section
           aria-live="polite"
-          className="veritas-panel veritas-surface-border border-sky-500/35 bg-sky-500/5 p-5"
+          className="veritas-panel veritas-surface-border border-[#347A6A]/35 bg-[#E8F1ED] p-5"
         >
           <div className="flex items-start gap-3">
-            <Loader2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-sky-400" />
+            <Loader2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-[#347A6A]" />
             <div>
-              <h2 className="text-sm font-semibold text-sky-200">
+              <h2 className="font-headline text-base font-medium text-[#202824]">
                 Executing Synchronous Forensic Pipeline on Backend
               </h2>
-              <p className="mt-1 text-xs text-slate-300">
+              <p className="mt-1 text-xs text-[#69736D]">
                 The backend executes all verification stages atomically in one request without streaming fake intermediate progress:
               </p>
               <ol className="mt-3 grid gap-1.5 sm:grid-cols-2">
                 {INVESTIGATION_PIPELINE_STAGES.map((stageName, idx) => (
                   <li
                     key={stageName}
-                    className="rounded-md border border-[#1c2638] bg-[#060911] px-3 py-1.5 font-mono text-xs text-slate-300"
+                    className="rounded border border-[#E5E5DE] bg-[#FFFFFF] px-3 py-1.5 font-mono text-xs text-[#202824]"
                   >
                     {idx + 1}. {stageName}
                   </li>
@@ -273,32 +265,24 @@ export function NewInvestigationPage() {
       )}
 
       {submitError && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200"
-        >
-          <AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
-          <div>
-            <p className="font-semibold">Investigation Request Failed</p>
-            <p className="mt-1 text-xs text-rose-100/90">{submitError}</p>
-          </div>
-        </div>
+        <ErrorBanner title="Investigation Request Failed" message={submitError} />
       )}
 
       {report && (
         <div className="space-y-4">
           <div className="veritas-panel flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-[#69736D]">
               Completed metadata-only report saved as{" "}
-              <code className="font-mono text-sky-300">{report.report_id}</code>
+              <code className="font-mono text-[#347A6A]">{report.report_id}</code>
             </p>
             <Link
               to={`/investigations/reports/${report.report_id}`}
-              className="vt-action-btn rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-500/25"
+              className="vt-btn-secondary px-3 py-1.5 text-xs"
             >
-              Open Permanent Report Details
+              Open Permanent Report Details →
             </Link>
           </div>
+
           <AttributionReportView report={report} />
         </div>
       )}

@@ -42,10 +42,42 @@ from crypto_engine.symmetric import SYMMETRIC_ALGORITHM
 
 _CHUNK_SIZE = 64 * 1024  # 64 KiB bounded read chunks
 _SAFE_CODE_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_SLUG_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_MAX_TITLE_SLUG_CHARS = 48
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _slugify_package_title(title: str, fallback_filename: str | None = None) -> str:
+    """Build a lowercase ASCII URL/header-safe slug for downloaded package filenames."""
+    candidates = [title or ""]
+    if fallback_filename:
+        candidates.append(Path(fallback_filename).stem)
+
+    for candidate in candidates:
+        slug = _SLUG_NON_ALNUM_RE.sub("-", candidate.lower()).strip("-")
+        if slug:
+            if len(slug) > _MAX_TITLE_SLUG_CHARS:
+                slug = slug[:_MAX_TITLE_SLUG_CHARS].rstrip("-")
+            if slug:
+                return slug
+    return "document"
+
+
+def _format_recipient_package_filename(
+    *,
+    title: str,
+    original_filename: str | None,
+    recipient_code: str,
+    document_id: str,
+) -> str:
+    """Format package download filename as <doc-title-slug>-<recipient-code>-<8-char-doc-id>.zip."""
+    doc_slug = _slugify_package_title(title, fallback_filename=original_filename)
+    safe_code = _SAFE_CODE_RE.sub("_", recipient_code).strip("._-") or "recipient"
+    short_doc_id = str(document_id).split("-")[0].lower()
+    return f"{doc_slug}-{safe_code}-{short_doc_id}.zip"
 
 
 def _sanitize_original_filename(raw_filename: str | None) -> str:
@@ -562,6 +594,10 @@ def build_recipient_package_zip(
             dist.serialized_envelope_json.encode("utf-8"),
         )
 
-    safe_code = _SAFE_CODE_RE.sub("_", dist.recipient.recipient_code)
-    package_filename = f"veritas-package-{doc.id}-{safe_code}.zip"
+    package_filename = _format_recipient_package_filename(
+        title=doc.title,
+        original_filename=doc.original_filename,
+        recipient_code=dist.recipient.recipient_code,
+        document_id=doc.id,
+    )
     return zip_buffer.getvalue(), package_filename

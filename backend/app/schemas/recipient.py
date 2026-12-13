@@ -17,6 +17,7 @@ MutableProfileStatus = Literal["active", "inactive"]
 
 _RECIPIENT_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _clean_optional_text(value: str | None) -> str | None:
@@ -24,6 +25,16 @@ def _clean_optional_text(value: str | None) -> str | None:
         return None
     stripped = value.strip()
     return stripped or None
+
+
+def _validate_optional_fingerprint(value: str | None) -> str | None:
+    cleaned = _clean_optional_text(value)
+    if cleaned is None:
+        return None
+    normalized = cleaned.lower()
+    if not _SHA256_HEX_RE.match(normalized):
+        raise ValueError("Key fingerprint must be a 64-character lowercase hexadecimal SHA-256 digest.")
+    return normalized
 
 
 def _validate_optional_email(value: str | None) -> str | None:
@@ -49,9 +60,11 @@ class RecipientCreateRequest(BaseModel):
 
     kem_algorithm: str = Field(default=KEM_ALGORITHM, max_length=32)
     kem_public_key_b64: str = Field(..., min_length=1)
+    kem_key_fingerprint: str | None = Field(default=None, min_length=64, max_length=64)
 
     dsa_algorithm: str = Field(default=SIGNATURE_ALGORITHM, max_length=32)
     dsa_public_key_b64: str = Field(..., min_length=1)
+    dsa_key_fingerprint: str | None = Field(default=None, min_length=64, max_length=64)
 
     @field_validator("recipient_code")
     @classmethod
@@ -80,6 +93,11 @@ class RecipientCreateRequest(BaseModel):
     @classmethod
     def clean_optional_fields(cls, value: str | None) -> str | None:
         return _clean_optional_text(value)
+
+    @field_validator("kem_key_fingerprint", "dsa_key_fingerprint")
+    @classmethod
+    def validate_optional_fingerprints(cls, value: str | None) -> str | None:
+        return _validate_optional_fingerprint(value)
 
 
 class RecipientUpdateRequest(BaseModel):

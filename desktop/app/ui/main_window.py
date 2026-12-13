@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -49,19 +50,42 @@ class VeritasDesktopWindow(QMainWindow):
         # Sidebar
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(252)
+        sidebar.setFixedWidth(256)
         sb_layout = QVBoxLayout(sidebar)
-        sb_layout.setContentsMargins(14, 18, 14, 16)
+        sb_layout.setContentsMargins(14, 16, 14, 16)
         sb_layout.setSpacing(6)
 
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        brand_mark = QFrame()
+        brand_mark.setObjectName("BrandMark")
+        brand_mark.setFixedSize(32, 32)
+        mark_layout = QVBoxLayout(brand_mark)
+        mark_layout.setContentsMargins(0, 0, 0, 0)
+        mark_lbl = QLabel("V")
+        mark_lbl.setObjectName("BrandMarkText")
+        mark_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark_layout.addWidget(mark_lbl)
+        brand_row.addWidget(brand_mark)
+
+        brand_text_col = QVBoxLayout()
+        brand_text_col.setSpacing(1)
         brand_title = QLabel("VERITAS")
         brand_title.setObjectName("BrandTitle")
-        sb_layout.addWidget(brand_title)
+        brand_text_col.addWidget(brand_title)
 
-        brand_sub = QLabel("Recipient Custody Enclave")
+        brand_sub = QLabel("POST-QUANTUM CUSTODY")
         brand_sub.setObjectName("BrandSubtitle")
-        sb_layout.addWidget(brand_sub)
+        brand_text_col.addWidget(brand_sub)
+        brand_row.addLayout(brand_text_col)
+        brand_row.addStretch()
+        sb_layout.addLayout(brand_row)
         sb_layout.addSpacing(14)
+
+        nav_group_lbl = QLabel("RECIPIENT ENCLAVE")
+        nav_group_lbl.setObjectName("NavGroupLabel")
+        nav_group_lbl.setContentsMargins(6, 0, 0, 4)
+        sb_layout.addWidget(nav_group_lbl)
 
         self._nav_buttons: dict[str, QPushButton] = {}
         nav_specs = [
@@ -81,8 +105,9 @@ class VeritasDesktopWindow(QMainWindow):
             self._nav_buttons[key] = btn
 
         sb_layout.addStretch()
-        footer_lbl = QLabel("Offline Enclave · ML-KEM-768 / ML-DSA-65\nv0.1.0 · Private keys local only")
+        footer_lbl = QLabel("Offline Enclave · PQC Vault\nML-KEM-768 / ML-DSA-65 · v0.1.0")
         footer_lbl.setObjectName("MutedText")
+        footer_lbl.setWordWrap(True)
         sb_layout.addWidget(footer_lbl)
         root_layout.addWidget(sidebar)
 
@@ -99,7 +124,7 @@ class VeritasDesktopWindow(QMainWindow):
         header_layout.setContentsMargins(24, 12, 24, 12)
 
         self.header_title = QLabel("Overview")
-        self.header_title.setObjectName("SectionTitle")
+        self.header_title.setObjectName("HeaderTitle")
         header_layout.addWidget(self.header_title)
         header_layout.addStretch()
 

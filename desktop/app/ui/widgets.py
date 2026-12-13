@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 
 def create_card(title: str | None = None, subtitle: str | None = None) -> tuple[QFrame, QVBoxLayout]:
-    """Create a bordered dark-navy surface card and return (card_frame, body_layout)."""
+    """Create a bordered elevated Light Editorial surface card and return (card_frame, body_layout)."""
     card = QFrame()
     card.setObjectName("Card")
     layout = QVBoxLayout(card)

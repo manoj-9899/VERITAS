@@ -48,6 +48,11 @@ class OverviewScreen(QWidget):
         self.identity_summary_label.setWordWrap(True)
         status_layout.addWidget(self.identity_summary_label)
 
+        self.next_step_label = QLabel()
+        self.next_step_label.setStyleSheet("color: #286454; font-size: 12px; font-weight: 600;")
+        self.next_step_label.setWordWrap(True)
+        status_layout.addWidget(self.next_step_label)
+
         btn_row = QHBoxLayout()
         manage_btn = QPushButton("Manage Cryptographic Keys")
         manage_btn.setObjectName("PrimaryButton")
@@ -55,7 +60,7 @@ class OverviewScreen(QWidget):
         manage_btn.clicked.connect(lambda: self.navigate_requested.emit("keys"))
         btn_row.addWidget(manage_btn)
 
-        import_btn = QPushButton("Import & Decrypt Package")
+        import_btn = QPushButton("Import && Decrypt Package")
         import_btn.setObjectName("SecondaryButton")
         import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         import_btn.clicked.connect(lambda: self.navigate_requested.emit("import"))
@@ -113,6 +118,9 @@ class OverviewScreen(QWidget):
                 "No cryptographic identity exists on this device yet. "
                 "Open 'My Cryptographic Keys' to generate your ML-KEM-768 and ML-DSA-65 keys."
             )
+            self.next_step_label.setText(
+                "Recommended Next Step: Step 1 → Click 'Manage Cryptographic Keys' below to create your passphrase-protected vault."
+            )
             return
 
         try:
@@ -133,6 +141,19 @@ class OverviewScreen(QWidget):
                 f"ML-KEM-768 FP: {meta.kem_key_fingerprint[:24]}...  |  "
                 f"ML-DSA-65 FP: {meta.dsa_key_fingerprint[:24]}..."
             )
+            if not self.vault_manager.is_unlocked():
+                self.next_step_label.setText(
+                    "Recommended Next Step: Unlock your vault in 'My Cryptographic Keys' or 'Import Document Package' to decrypt packages or bind your UUID."
+                )
+            elif bound_id is None:
+                self.next_step_label.setText(
+                    "Recommended Next Step: Step 2 → Export public identity JSON, register it in Web Console → Recipients, and paste your Recipient UUID in 'My Cryptographic Keys'."
+                )
+            else:
+                self.next_step_label.setText(
+                    "Recommended Next Step: Ready! Click 'Import & Decrypt Package' below to open a .zip package and stamp your watermark."
+                )
         except Exception as exc:
             self.vault_state_label.setText("Vault State: ERROR")
             self.identity_summary_label.setText(str(exc))
+            self.next_step_label.setText("")

@@ -1,5 +1,5 @@
 /**
- * Reusable calibrated panel container with crisp header and optional actions.
+ * Reusable elevated surface container with crisp hairline border and editorial header.
  */
 export function Panel({
   title,
@@ -9,6 +9,7 @@ export function Panel({
   actions = null,
   headingId = undefined,
   className = "",
+  noPadding = false,
   children,
 }) {
   return (
@@ -17,20 +18,22 @@ export function Panel({
       className={`veritas-panel veritas-surface-border overflow-hidden ${className}`}
     >
       {(title || actions || badge) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1c2638] bg-[#0e1524] px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5DE] bg-[#FFFFFF] px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">
-            {Icon && <Icon aria-hidden="true" className="h-4.5 w-4.5 shrink-0 text-sky-400" />}
+            {Icon && (
+              <Icon aria-hidden="true" className="h-4.5 w-4.5 shrink-0 text-[#347A6A]" />
+            )}
             <div className="min-w-0">
               {title && (
                 <h2
                   id={headingId}
-                  className="text-[15px] font-semibold tracking-[-0.01em] text-[#eef2f7]"
+                  className="font-headline text-[18px] font-medium leading-snug tracking-[-0.015em] text-[#202824]"
                 >
                   {title}
                 </h2>
               )}
               {subtitle && (
-                <p className="mt-0.5 text-xs text-[#93a3ba]">{subtitle}</p>
+                <p className="mt-0.5 text-xs text-[#69736D]">{subtitle}</p>
               )}
             </div>
           </div>
@@ -44,7 +47,7 @@ export function Panel({
         </div>
       )}
 
-      <div className="p-5">{children}</div>
+      <div className={noPadding ? "" : "p-5"}>{children}</div>
     </section>
   );
 }

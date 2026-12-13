@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import math
 from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import func, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.core.exceptions import VeritasAPIError
@@ -33,6 +34,9 @@ from crypto_engine.signatures import (
     PUBLIC_KEY_BYTES as DSA_PUBLIC_KEY_BYTES,
     SIGNATURE_ALGORITHM,
 )
+
+
+logger = logging.getLogger("veritas.recipients")
 
 
 def _utc_now() -> datetime:
@@ -113,6 +117,28 @@ def register_recipient(db: Session, payload: RecipientCreateRequest) -> Recipien
         key_label="ML-DSA",
     )
 
+    kem_fingerprint = public_key_fingerprint(kem_pk)
+    dsa_fingerprint = public_key_fingerprint(dsa_pk)
+
+    if (
+        payload.kem_key_fingerprint is not None
+        and payload.kem_key_fingerprint != kem_fingerprint
+    ):
+        raise VeritasAPIError(
+            "Provided ML-KEM-768 key fingerprint does not match the supplied public key.",
+            code="KEY_FINGERPRINT_MISMATCH",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    if (
+        payload.dsa_key_fingerprint is not None
+        and payload.dsa_key_fingerprint != dsa_fingerprint
+    ):
+        raise VeritasAPIError(
+            "Provided ML-DSA-65 key fingerprint does not match the supplied public key.",
+            code="KEY_FINGERPRINT_MISMATCH",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
     existing_code = db.scalar(
         select(Recipient).where(Recipient.recipient_code == payload.recipient_code)
     )
@@ -134,6 +160,21 @@ def register_recipient(db: Session, payload: RecipientCreateRequest) -> Recipien
                 status_code=status.HTTP_409_CONFLICT,
             )
 
+    existing_keys = db.scalar(
+        select(Recipient).where(
+            or_(
+                Recipient.kem_key_fingerprint == kem_fingerprint,
+                Recipient.dsa_key_fingerprint == dsa_fingerprint,
+            )
+        )
+    )
+    if existing_keys is not None:
+        raise VeritasAPIError(
+            f"A recipient with the same cryptographic key fingerprint is already registered ('{existing_keys.recipient_code}').",
+            code="DUPLICATE_PUBLIC_KEY",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
     now = _utc_now()
     recipient = Recipient(
         recipient_code=payload.recipient_code,
@@ -144,10 +185,10 @@ def register_recipient(db: Session, payload: RecipientCreateRequest) -> Recipien
         status="active",
         kem_algorithm=KEM_ALGORITHM,
         kem_public_key=kem_pk,
-        kem_key_fingerprint=public_key_fingerprint(kem_pk),
+        kem_key_fingerprint=kem_fingerprint,
         dsa_algorithm=SIGNATURE_ALGORITHM,
         dsa_public_key=dsa_pk,
-        dsa_key_fingerprint=public_key_fingerprint(dsa_pk),
+        dsa_key_fingerprint=dsa_fingerprint,
         key_registered_at=now,
         created_at=now,
         updated_at=now,
@@ -162,6 +203,17 @@ def register_recipient(db: Session, payload: RecipientCreateRequest) -> Recipien
             "Recipient violates a uniqueness constraint.",
             code="RECIPIENT_CONFLICT",
             status_code=status.HTTP_409_CONFLICT,
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception(
+            "Database failure while committing recipient '%s'",
+            payload.recipient_code,
+        )
+        raise VeritasAPIError(
+            "Database error while persisting recipient registration.",
+            code="DATABASE_ERROR",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         ) from exc
 
     db.refresh(recipient)

@@ -16,7 +16,7 @@ export function ModuleReadinessPanel({ infoData, connectionState }) {
       headingId="module-readiness-heading"
     >
       {modules.length === 0 ? (
-        <p className="text-sm text-[#93a3ba]">
+        <p className="text-sm text-[#69736D]">
           {connectionState === "checking"
             ? "Querying backend subsystem inventory..."
             : "Subsystem inventory unavailable while backend is disconnected."}
@@ -27,10 +27,10 @@ export function ModuleReadinessPanel({ infoData, connectionState }) {
             <li key={mod.key} className="veritas-subpanel p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#eef2f7]">
+                  <p className="text-sm font-semibold text-[#202824]">
                     {mod.name}
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#93a3ba]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#69736D]">
                     {mod.description}
                   </p>
                 </div>

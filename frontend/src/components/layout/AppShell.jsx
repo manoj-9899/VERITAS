@@ -4,13 +4,16 @@ import { Sidebar } from "./Sidebar.jsx";
 import { TopHeader } from "./TopHeader.jsx";
 
 /**
- * Responsive application layout with persistent left custody rail and accessible
- * modal <dialog> navigation drawer on compact screens.
+ * Fixed-viewport Light Editorial application shell on desktop:
+ * - Left Sidebar (256px) and TopHeader remain pinned in place.
+ * - Only #main-content scrolls vertically on desktop, preserving navigation and page context.
+ * - Compact screens (< 1024px) use a native modal <dialog> drawer and sticky TopHeader.
  */
 export function AppShell({
   pageTitle,
   connectionState,
   healthData,
+  lastCheckedAt,
   onRefreshHealth,
   children,
 }) {
@@ -36,12 +39,12 @@ export function AppShell({
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-[#060911] text-[#eef2f7] lg:grid lg:grid-cols-[16.25rem_1fr]">
+      <div className="min-h-screen bg-[#F7F6F2] text-[#202824] lg:grid lg:h-screen lg:grid-cols-[16rem_1fr] lg:overflow-hidden">
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
 
-        <aside className="hidden border-r border-[#1c2638] lg:sticky lg:top-0 lg:block lg:h-screen">
+        <aside className="hidden border-r border-[#E5E5DE] lg:block lg:h-screen lg:overflow-hidden">
           <Sidebar />
         </aside>
 
@@ -51,7 +54,7 @@ export function AppShell({
           aria-label="Primary navigation"
           onClose={() => setIsDrawerOpen(false)}
           onClick={handleDialogClick}
-          className="mobile-nav-dialog border-r border-[#1c2638]"
+          className="mobile-nav-dialog border-r border-[#E5E5DE]"
         >
           <Sidebar
             showCloseButton
@@ -60,11 +63,12 @@ export function AppShell({
           />
         </dialog>
 
-        <div className="flex min-w-0 flex-col">
+        <div className="flex min-w-0 flex-col lg:h-screen lg:overflow-hidden">
           <TopHeader
             pageTitle={pageTitle}
             connectionState={connectionState}
             mode={healthData?.mode}
+            lastCheckedAt={lastCheckedAt}
             isMobileMenuOpen={isDrawerOpen}
             onOpenMobileMenu={() => setIsDrawerOpen(true)}
             onRefreshHealth={onRefreshHealth}
@@ -73,9 +77,11 @@ export function AppShell({
           <main
             id="main-content"
             tabIndex={-1}
-            className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8"
+            className="flex-1 lg:overflow-y-auto"
           >
-            {children}
+            <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+              {children}
+            </div>
           </main>
         </div>
       </div>

@@ -7,18 +7,22 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   anchorPendingLedgerEvents,
   getLedgerBlockDetail,
   listLedgerBlocks,
+  submitProvenanceEvent,
 } from "../../api/adminApi.js";
 import { getLedgerStatus, verifyLedgerCluster } from "../../api/investigationsApi.js";
 import { StatCard } from "../../components/common/StatCard.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { CopyableHash } from "../../components/investigations/CopyableHash.jsx";
+import { DataTable } from "../../components/ui/DataTable.jsx";
 import { ExpandableDetails } from "../../components/ui/ExpandableDetails.jsx";
+import { KeyValueRow } from "../../components/ui/KeyValueList.jsx";
 import { PageHeader } from "../../components/ui/PageHeader.jsx";
 import { Panel } from "../../components/ui/Panel.jsx";
 import { EmptyState, ErrorBanner, LoadingState } from "../../components/ui/States.jsx";
@@ -29,6 +33,7 @@ import { useToast } from "../../components/ui/ToastProvider.jsx";
  */
 export function AuditLedgerPage() {
   const { pushToast } = useToast();
+  const provenanceInputRef = useRef(null);
 
   const [state, setState] = useState({
     loading: true,
@@ -39,6 +44,8 @@ export function AuditLedgerPage() {
   });
   const [isAnchoring, setIsAnchoring] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isSubmittingProvenance, setIsSubmittingProvenance] = useState(false);
+  const [provenanceNotice, setProvenanceNotice] = useState(null);
 
   const [selectedHeight, setSelectedHeight] = useState(null);
   const [blockDetailState, setBlockDetailState] = useState({
@@ -141,6 +148,63 @@ export function AuditLedgerPage() {
     }
   };
 
+  const handleUploadProvenanceJson = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setProvenanceNotice(null);
+    setIsSubmittingProvenance(true);
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Signed provenance receipt must be a JSON object.");
+      }
+      if (parsed.kem_secret_key_b64 || parsed.dsa_secret_key_b64 || parsed.encrypted_vault) {
+        throw new Error(
+          "Refused private vault file. Upload only veritas_provenance_<event_id>.json exported from Desktop."
+        );
+      }
+      const submissionPayload =
+        parsed.signed_record && typeof parsed.signed_record === "object"
+          ? parsed.signed_record
+          : parsed;
+      if (!submissionPayload.event || !submissionPayload.signature_b64) {
+        throw new Error(
+          "Invalid provenance JSON: expected 'event' and 'signature_b64' from an exported receipt."
+        );
+      }
+
+      const record = await submitProvenanceEvent(submissionPayload);
+      const replayNote = record.idempotent_replay
+        ? "Already verified earlier (idempotent replay)."
+        : "ML-DSA-65 signature verified and queued for ledger anchoring.";
+      setProvenanceNotice({
+        tone: "success",
+        message: `Event ${record.event_id} · Watermark ${record.watermark_id} · Status: ${record.ledger_status}. ${replayNote}`,
+      });
+      pushToast({
+        title: record.idempotent_replay ? "Provenance Already Submitted" : "Provenance Verified & Queued",
+        message: replayNote,
+        tone: "success",
+      });
+      await loadLedger();
+    } catch (err) {
+      const message =
+        err instanceof SyntaxError
+          ? "Unable to parse provenance JSON file."
+          : err?.message || "Failed to verify and queue provenance JSON.";
+      setProvenanceNotice({ tone: "error", message });
+      pushToast({
+        title: "Provenance Submission Failed",
+        message,
+        tone: "error",
+      });
+    } finally {
+      setIsSubmittingProvenance(false);
+      if (provenanceInputRef.current) provenanceInputRef.current.value = "";
+    }
+  };
+
   const { status, blocks, verify } = state;
 
   const verifyMap = new Map(
@@ -148,27 +212,44 @@ export function AuditLedgerPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        breadcrumbs={[{ label: "Administrator Plane", to: "/" }, { label: "Audit Ledger" }]}
         title="Four-Validator Replicated Provenance Ledger"
-        description="Inspect independent validator node health, committed hash-chained blocks, Merkle roots, and 3-of-4 ML-DSA-65 quorum certificates."
+        description="Step 1: Import a recipient's exported signed provenance receipt JSON · Step 2: Anchor pending events across at least 3 of 4 independent validators."
         actions={
           <>
+            <label
+              className={`vt-btn-secondary inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs ${
+                isSubmittingProvenance ? "pointer-events-none opacity-50" : ""
+              }`}
+            >
+              <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
+              <span>
+                {isSubmittingProvenance ? "Verifying Signature..." : "Import Provenance JSON"}
+              </span>
+              <input
+                ref={provenanceInputRef}
+                type="file"
+                accept=".json,application/json"
+                disabled={isSubmittingProvenance}
+                onChange={handleUploadProvenanceJson}
+                className="sr-only"
+              />
+            </label>
             <button
               type="button"
               disabled={isVerifying || state.loading}
               onClick={handleRunVerify}
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-500/40 disabled:opacity-50"
+              className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50"
             >
-              <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />
+              <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-[#27845B]" />
               <span>{isVerifying ? "Auditing Nodes..." : "Verify Full Chain"}</span>
             </button>
             <button
               type="button"
               disabled={isAnchoring || !status || status.pending_events_count === 0}
               onClick={handleAnchorPending}
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-[#0284c7] px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-45"
+              className="vt-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs disabled:opacity-45"
             >
               <Anchor aria-hidden="true" className="h-3.5 w-3.5" />
               <span>
@@ -181,16 +262,34 @@ export function AuditLedgerPage() {
               type="button"
               onClick={loadLedger}
               aria-label="Refresh ledger telemetry"
-              className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#394b69]"
+              className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
             >
               <RefreshCw
                 aria-hidden="true"
-                className={`h-3.5 w-3.5 text-sky-400 ${state.loading ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 text-[#347A6A] ${state.loading ? "animate-spin" : ""}`}
               />
             </button>
           </>
         }
       />
+
+      {provenanceNotice && (
+        <div
+          role="status"
+          className={`rounded-lg border p-4 text-xs ${
+            provenanceNotice.tone === "success"
+              ? "border-[#27845B]/30 bg-[#EAF5EF] text-[#202824]"
+              : "border-[#C34D4D]/30 bg-[#FCEAEA] text-[#202824]"
+          }`}
+        >
+          <p className="font-medium">
+            {provenanceNotice.tone === "success"
+              ? "Signed Provenance Receipt Accepted — Click 'Anchor Pending' above to commit across 3-of-4 validators."
+              : "Provenance Receipt Rejected"}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-[#69736D]">{provenanceNotice.message}</p>
+        </div>
+      )}
 
       {state.loading ? (
         <LoadingState label="Querying 4-validator cluster & ledger state..." />
@@ -203,7 +302,7 @@ export function AuditLedgerPage() {
       ) : status ? (
         <>
           {/* Summary KPI Row */}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               title="Committed Height"
               value={`#${status.committed_height}`}
@@ -219,6 +318,7 @@ export function AuditLedgerPage() {
               milestone={status.healthy_for_commit ? "Quorum Online" : "Quorum Degraded"}
               icon={Server}
               tone={status.healthy_for_commit ? "emerald" : "rose"}
+              showDot
             />
             <StatCard
               title="Provenance Anchor Queue"
@@ -241,32 +341,33 @@ export function AuditLedgerPage() {
               milestone={verify?.valid ? "ML-DSA-65 Verified" : "Inspect Nodes"}
               icon={ShieldCheck}
               tone={verify?.valid ? "emerald" : "rose"}
+              showDot
             />
           </div>
 
-          {/* Cluster Verification Verdict Explanation */}
+          {/* Cluster Verification Verdict Banner */}
           {verify && (
             <div
               role="status"
               className={`rounded-lg border p-4 text-xs ${
                 verify.valid && !verify.conflict_detected && !verify.backend_receipt_mismatch
-                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-100"
-                  : "border-rose-500/40 bg-rose-500/10 text-rose-100"
+                  ? "border-[#27845B]/25 bg-[#EAF5EF] text-[#202824]"
+                  : "border-[#C34D4D]/25 bg-[#FCEAEA] text-[#202824]"
               }`}
             >
               <div className="flex items-start gap-2.5">
                 {verify.valid ? (
-                  <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                  <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#27845B]" />
                 ) : (
-                  <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                  <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#C34D4D]" />
                 )}
                 <div>
-                  <p className="font-semibold">
+                  <p className="font-semibold text-[#202824]">
                     {verify.valid
                       ? "Ledger Integrity Verified Across Validator Quorum"
                       : "Ledger Chain Audit Flagged Discrepancies"}
                   </p>
-                  <p className="mt-1 opacity-90">
+                  <p className="mt-1 text-[#69736D]">
                     {verify.valid
                       ? `Reachable validators (${verify.reachable_verified_count}/4) agree on genesis block ${status.genesis_block_hash.slice(0, 12)}…, Merkle roots, and 3-of-4 ML-DSA-65 block certificates.`
                       : `Tampered validators: ${verify.tampered_validators.join(", ") || "none"} · Unreachable: ${verify.unreachable_validators.join(", ") || "none"} · Conflict: ${String(verify.conflict_detected)} · Receipt mismatch: ${String(verify.backend_receipt_mismatch)}.`}
@@ -292,18 +393,18 @@ export function AuditLedgerPage() {
                     key={node.validator_id}
                     className={`veritas-subpanel border-l-4 p-4 ${
                       !node.reachable
-                        ? "border-l-amber-500"
+                        ? "border-l-[#B7791F]"
                         : isHealthy
-                          ? "border-l-emerald-500"
-                          : "border-l-rose-500"
+                          ? "border-l-[#27845B]"
+                          : "border-l-[#C34D4D]"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-mono text-sm font-semibold text-[#eef2f7]">
+                        <p className="font-mono text-sm font-semibold text-[#202824]">
                           {node.validator_id}
                         </p>
-                        <p className="font-mono text-[11px] text-sky-300">{node.endpoint_url}</p>
+                        <p className="font-mono text-[11px] text-[#347A6A]">{node.endpoint_url}</p>
                       </div>
                       <StatusBadge
                         variant={!node.reachable ? "warning" : isHealthy ? "verified" : "error"}
@@ -319,21 +420,21 @@ export function AuditLedgerPage() {
 
                     <dl className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
                       <div>
-                        <dt className="text-[#93a3ba]">Key Fingerprint</dt>
-                        <dd className="mt-0.5 truncate font-mono text-slate-200">
+                        <dt className="text-[#69736D]">Key Fingerprint</dt>
+                        <dd className="mt-0.5 truncate font-mono text-[#202824]">
                           {node.expected_fingerprint.slice(0, 18)}…
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[#93a3ba]">Anchored Events</dt>
-                        <dd className="mt-0.5 font-mono text-slate-200 tabular-nums">
+                        <dt className="text-[#69736D]">Anchored Events</dt>
+                        <dd className="mt-0.5 font-mono text-[#202824] tabular-nums">
                           {node.anchored_events_count ?? "—"}
                         </dd>
                       </div>
                     </dl>
 
                     {(node.error || audit?.error) && (
-                      <p className="mt-2.5 rounded border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 text-[11px] text-rose-200">
+                      <p className="mt-2.5 rounded border border-[#C34D4D]/25 bg-[#FCEAEA] px-2.5 py-1.5 text-[11px] text-[#C34D4D]">
                         {node.error || audit?.error}
                       </p>
                     )}
@@ -347,70 +448,68 @@ export function AuditLedgerPage() {
           <div className="grid gap-6 xl:grid-cols-[1.15fr_1fr]">
             <Panel
               title="Committed Ledger Blocks"
-              subtitle="Click any committed block to inspect its Merkle root and 3-of-4 validator certificate"
+              subtitle="Select any committed block to inspect its Merkle root and 3-of-4 validator certificate"
               icon={Link2}
               headingId="block-list-heading"
+              noPadding
             >
               {blocks.length === 0 ? (
-                <EmptyState
-                  icon={Link2}
-                  title="No Committed Provenance Blocks Yet"
-                  description="Genesis block exists; submit a recipient provenance receipt and click 'Anchor Pending' to seal Block #1."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#1c2638] text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                        <th className="py-2.5 pr-3 font-semibold">Height</th>
-                        <th className="py-2.5 pr-3 font-semibold">Events</th>
-                        <th className="py-2.5 pr-3 font-semibold">Quorum</th>
-                        <th className="py-2.5 text-right font-semibold">Inspect</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1c2638]">
-                      {[...blocks].reverse().map((blk) => (
-                        <tr
-                          key={blk.height}
-                          className={`hover:bg-[#101726]/70 ${
-                            selectedHeight === blk.height ? "bg-sky-500/5" : ""
-                          }`}
-                        >
-                          <td className="py-3 pr-3">
-                            <p className="font-mono font-semibold text-[#eef2f7]">
-                              Block #{blk.height}
-                            </p>
-                            <p className="mt-0.5 font-mono text-[11px] text-[#93a3ba]">
-                              {blk.block_hash.slice(0, 14)}…
-                            </p>
-                          </td>
-                          <td className="py-3 pr-3 font-mono text-slate-300 tabular-nums">
-                            {blk.event_count} event(s)
-                          </td>
-                          <td className="py-3 pr-3">
-                            <StatusBadge
-                              variant={
-                                (blk.quorum_signatures_count || 0) >= status.quorum_threshold
-                                  ? "verified"
-                                  : "warning"
-                              }
-                              label={`${blk.quorum_signatures_count ?? 0}/4 ML-DSA`}
-                            />
-                          </td>
-                          <td className="py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => inspectBlock(blk.height)}
-                              className="vt-action-btn rounded-md border border-[#26344b] bg-[#101726] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-sky-500/40"
-                            >
-                              Certificate
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="p-5">
+                  <EmptyState
+                    icon={Link2}
+                    title="No Committed Provenance Blocks Yet"
+                    description="Genesis block exists; submit a recipient provenance receipt and click 'Anchor Pending' to seal Block #1."
+                  />
                 </div>
+              ) : (
+                <DataTable
+                  columns={[
+                    { key: "height", label: "Height" },
+                    { key: "events", label: "Events" },
+                    { key: "quorum", label: "Quorum" },
+                    { key: "inspect", label: "Inspect", align: "right" },
+                  ]}
+                >
+                  {[...blocks].reverse().map((blk) => (
+                    <tr
+                      key={blk.height}
+                      className={`transition-colors hover:bg-[#F7F6F2] ${
+                        selectedHeight === blk.height ? "bg-[#E8F1ED]/60" : ""
+                      }`}
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-mono font-semibold text-[#202824]">
+                          Block #{blk.height}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-[#69736D]">
+                          {blk.block_hash.slice(0, 14)}…
+                        </p>
+                      </td>
+                      <td className="px-5 py-3 font-mono text-[#202824] tabular-nums">
+                        {blk.event_count} event(s)
+                      </td>
+                      <td className="px-5 py-3">
+                        <StatusBadge
+                          variant={
+                            (blk.quorum_signatures_count || 0) >= status.quorum_threshold
+                              ? "verified"
+                              : "warning"
+                          }
+                          label={`${blk.quorum_signatures_count ?? 0}/4 ML-DSA`}
+                        />
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => inspectBlock(blk.height)}
+                          className="vt-btn-secondary px-2.5 py-1.5 text-[11px]"
+                        >
+                          Certificate
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </DataTable>
               )}
             </Panel>
 
@@ -436,44 +535,44 @@ export function AuditLedgerPage() {
                 <ErrorBanner title="Block inspection failed" message={blockDetailState.error} />
               ) : blockDetailState.data ? (
                 <div className="space-y-4">
-                  <div className="veritas-subpanel space-y-2.5 p-3.5 text-xs">
-                    <div>
-                      <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                        Block Hash (Height #{blockDetailState.data.block.height})
-                      </p>
+                  <dl>
+                    <KeyValueRow
+                      label={`Block #${blockDetailState.data.block.height} Hash`}
+                      labelWidthClass="sm:grid-cols-[9rem_1fr]"
+                    >
                       <CopyableHash value={blockDetailState.data.block.block_hash} label="block hash" />
-                    </div>
-                    <div>
-                      <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                        Previous Block Hash
-                      </p>
+                    </KeyValueRow>
+                    <KeyValueRow
+                      label="Previous Hash"
+                      labelWidthClass="sm:grid-cols-[9rem_1fr]"
+                    >
                       <CopyableHash
                         value={blockDetailState.data.block.previous_block_hash}
                         label="previous hash"
                       />
-                    </div>
-                    <div>
-                      <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                        Events Merkle Root
-                      </p>
+                    </KeyValueRow>
+                    <KeyValueRow
+                      label="Events Merkle Root"
+                      labelWidthClass="sm:grid-cols-[9rem_1fr]"
+                    >
                       <CopyableHash
                         value={blockDetailState.data.block.merkle_root}
                         label="Merkle root"
                       />
-                    </div>
-                  </div>
+                    </KeyValueRow>
+                  </dl>
 
                   <div>
-                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#93a3ba]">
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#69736D]">
                       Validator Signatures ({blockDetailState.data.certificate?.signatures?.length || 0})
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {(blockDetailState.data.certificate?.signatures || []).map((sig) => (
                         <span
                           key={sig.validator_id}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-200"
+                          className="inline-flex items-center gap-1.5 rounded border border-[#27845B]/25 bg-[#EAF5EF] px-2.5 py-1 font-mono text-[11px] text-[#27845B]"
                         >
-                          <CheckCircle2 aria-hidden="true" className="h-3 w-3 text-emerald-400" />
+                          <CheckCircle2 aria-hidden="true" className="h-3 w-3" />
                           <span>{sig.validator_id}</span>
                         </span>
                       ))}
@@ -481,7 +580,7 @@ export function AuditLedgerPage() {
                   </div>
 
                   <ExpandableDetails title="Anchored Event IDs & Certificate Metadata">
-                    <pre className="overflow-x-auto font-mono text-[11px] text-slate-300">
+                    <pre className="overflow-x-auto font-mono text-[11px] text-[#202824]">
                       {JSON.stringify(
                         {
                           proposer_id: blockDetailState.data.block.proposer_id,

@@ -10,7 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.router import api_router
 from backend.app.core.config import Settings, get_settings
-from backend.app.core.exceptions import register_exception_handlers
+from backend.app.core.exceptions import (
+    UnhandledExceptionMiddleware,
+    register_exception_handlers,
+)
 from backend.app.db.init_db import init_db
 from backend.app.schemas.system import SystemInfoResponse
 from backend.app.services.system_service import get_system_info
@@ -34,6 +37,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     if custom_settings is not None:
         application.dependency_overrides[get_settings] = lambda: custom_settings
 
+    # Register inner 500 JSON boundary before CORSMiddleware so CORS runs outermost in user_middleware.
+    application.add_middleware(UnhandledExceptionMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

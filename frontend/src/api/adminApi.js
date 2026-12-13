@@ -149,6 +149,15 @@ export async function listProvenanceEvents(
   }
 }
 
+export async function submitProvenanceEvent(signedProvenancePayload, client = apiClient) {
+  try {
+    const response = await client.post("/api/provenance", signedProvenancePayload);
+    return response.data;
+  } catch (error) {
+    throw normalizeApiError(error);
+  }
+}
+
 export async function getLedgerValidators(client = apiClient) {
   try {
     const response = await client.get("/api/ledger/validators");

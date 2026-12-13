@@ -5,8 +5,8 @@ import {
   FileUp,
   Lock,
   RefreshCw,
-  Search,
   Send,
+  Trash2,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,14 +21,18 @@ import {
 import { formatBytes, validateSelectedPdfFile } from "../../api/investigationsApi.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { CopyableHash } from "../../components/investigations/CopyableHash.jsx";
+import { DataTable } from "../../components/ui/DataTable.jsx";
 import { ExpandableDetails } from "../../components/ui/ExpandableDetails.jsx";
+import { KeyValueRow } from "../../components/ui/KeyValueList.jsx";
 import { PageHeader } from "../../components/ui/PageHeader.jsx";
+import { PaginationControls } from "../../components/ui/PaginationControls.jsx";
 import { Panel } from "../../components/ui/Panel.jsx";
+import { SearchFilterBar } from "../../components/ui/SearchFilterBar.jsx";
 import { EmptyState, ErrorBanner, LoadingState } from "../../components/ui/States.jsx";
 import { useToast } from "../../components/ui/ToastProvider.jsx";
 
 /**
- * Administrator Document Encryption & Package Distribution Page.
+ * Administrator Document Encryption & Package Distribution Console.
  * Encrypts each uploaded PDF once with AES-256-GCM and seals per-recipient ML-KEM-768 envelopes.
  */
 export function DocumentsPage() {
@@ -37,9 +41,11 @@ export function DocumentsPage() {
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileError, setFileError] = useState(null);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [selectedRecipients, setSelectedRecipients] = useState([]);
+  const [recipientFilter, setRecipientFilter] = useState("");
   const [uploadError, setUploadError] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -127,6 +133,14 @@ export function DocumentsPage() {
     }
   };
 
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setIsDragOver(false);
+    if (isUploading) return;
+    const dropped = event.dataTransfer?.files?.[0] || null;
+    handleFilePick(dropped);
+  };
+
   const toggleRecipient = (id) => {
     setSelectedRecipients((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -178,15 +192,23 @@ export function DocumentsPage() {
     }
   };
 
+  const filteredRecipients = activeRecipients.items.filter((rec) => {
+    const q = recipientFilter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      rec.full_name.toLowerCase().includes(q) ||
+      rec.recipient_code.toLowerCase().includes(q)
+    );
+  });
+
   const docs = docsState.data?.items || [];
   const totalPages = Math.max(1, docsState.data?.total_pages || 1);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
-        breadcrumbs={[{ label: "Administrator Plane", to: "/" }, { label: "Documents" }]}
         title="Encrypted Document Vault & Upload"
-        description="Upload a confidential PDF to encrypt it once with AES-256-GCM and issue independent ML-KEM-768 key envelopes per authorized recipient. Plaintext is discarded immediately."
+        description="Upload a confidential PDF to encrypt it once with AES-256-GCM and issue independent ML-KEM-768 key envelopes per authorized recipient."
         actions={
           <button
             type="button"
@@ -194,11 +216,11 @@ export function DocumentsPage() {
               loadActiveRecipients();
               loadDocuments();
             }}
-            className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-[#394b69]"
+            className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
           >
             <RefreshCw
               aria-hidden="true"
-              className={`h-3.5 w-3.5 text-sky-400 ${docsState.loading ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 text-[#347A6A] ${docsState.loading ? "animate-spin" : ""}`}
             />
             <span>Refresh Vault</span>
           </button>
@@ -208,7 +230,7 @@ export function DocumentsPage() {
       {/* Upload & Encrypt Workflow */}
       <Panel
         title="Upload, Encrypt & Seal Envelopes"
-        subtitle="POST /api/documents · Zero plaintext retained on disk"
+        subtitle="Step 1: Choose PDF & authorized active recipients · Plaintext PDF bytes are encrypted in memory and immediately discarded"
         icon={FileLock2}
         headingId="upload-encrypt-heading"
       >
@@ -216,50 +238,97 @@ export function DocumentsPage() {
           {uploadError && <ErrorBanner title="Upload failed" message={uploadError} />}
           {fileError && <ErrorBanner title="Invalid PDF" message={fileError} />}
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            {/* Left column: PDF + metadata */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* Left column: PDF Dropzone + Metadata */}
             <div className="space-y-4">
               <div>
                 <label
                   htmlFor="doc-pdf-upload"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[#202824]"
                 >
-                  Source PDF Document <span className="text-rose-400">*</span>
+                  Source PDF Document <span className="text-[#C34D4D]">*</span>
                 </label>
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-[#2b3b57] bg-[#060911] p-4">
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Select or drop a PDF document to encrypt"
+                  onClick={() => !isUploading && fileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if ((e.key === "Enter" || e.key === " ") && !isUploading) {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!isUploading) setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={handleDrop}
+                  className={`mt-1.5 flex cursor-pointer items-center justify-between gap-3 rounded-lg border-2 border-dashed px-4 py-4 transition-colors ${
+                    isDragOver
+                      ? "border-[#347A6A] bg-[#E8F1ED]"
+                      : "border-[#E5E5DE] bg-[#F7F6F2] hover:border-[#347A6A]/60"
+                  } ${isUploading ? "cursor-not-allowed opacity-60" : ""}`}
+                >
+                  <input
+                    id="doc-pdf-upload"
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    disabled={isUploading}
+                    onChange={(e) => handleFilePick(e.target.files?.[0] || null)}
+                    className="sr-only"
+                  />
+
                   <div className="min-w-0 flex-1">
                     {selectedFile ? (
                       <div className="flex items-center gap-2 text-xs">
-                        <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span className="truncate font-mono text-slate-100">{selectedFile.name}</span>
-                        <span className="font-mono text-[#93a3ba]">
+                        <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-[#27845B]" />
+                        <span className="truncate font-mono font-medium text-[#202824]">
+                          {selectedFile.name}
+                        </span>
+                        <span className="shrink-0 font-mono text-[#69736D] tabular-nums">
                           ({formatBytes(selectedFile.size)})
                         </span>
                       </div>
                     ) : (
-                      <p className="text-xs text-[#93a3ba]">
-                        Choose a PDF up to 25 MiB to seal under AES-256-GCM.
-                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <FileUp aria-hidden="true" className="h-4 w-4 shrink-0 text-[#347A6A]" />
+                        <span className="text-xs text-[#69736D]">
+                          Drop a PDF here or browse (max 25 MiB)
+                        </span>
+                      </div>
                     )}
                   </div>
-                  <label className="vt-action-btn inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#26344b] bg-[#101726] px-3 py-1.5 text-xs font-medium text-sky-300 hover:border-sky-500/40">
-                    <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>{selectedFile ? "Replace PDF" : "Select PDF"}</span>
-                    <input
-                      id="doc-pdf-upload"
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".pdf,application/pdf"
-                      onChange={(e) => handleFilePick(e.target.files?.[0] || null)}
-                      className="sr-only"
-                    />
-                  </label>
+
+                  {selectedFile ? (
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleFilePick(null);
+                        if (fileInputRef.current) fileInputRef.current.value = "";
+                      }}
+                      aria-label="Clear selected PDF"
+                      className="vt-btn-secondary inline-flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11px] text-[#69736D] hover:text-[#C34D4D]"
+                    >
+                      <Trash2 aria-hidden="true" className="h-3 w-3" />
+                      <span>Clear</span>
+                    </button>
+                  ) : (
+                    <span className="vt-btn-secondary shrink-0 px-3 py-1.5 text-xs">
+                      Browse PDF
+                    </span>
+                  )}
                 </div>
               </div>
 
               <div>
-                <label htmlFor="doc-title" className="block text-xs font-medium text-slate-300">
-                  Document Title <span className="text-rose-400">*</span>
+                <label htmlFor="doc-title" className="block text-xs font-medium text-[#202824]">
+                  Document Title <span className="text-[#C34D4D]">*</span>
                 </label>
                 <input
                   id="doc-title"
@@ -268,13 +337,13 @@ export function DocumentsPage() {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Q4 Security Architecture Dossier"
-                  className="mt-1.5 w-full rounded-md border border-[#26344b] bg-[#060911] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="vt-input mt-1.5 w-full px-3 py-2 text-xs"
                 />
               </div>
 
               <div>
-                <label htmlFor="doc-desc" className="block text-xs font-medium text-slate-300">
-                  Distribution Notes (optional)
+                <label htmlFor="doc-desc" className="block text-xs font-medium text-[#202824]">
+                  Distribution Notes <span className="font-normal text-[#929A94]">(optional)</span>
                 </label>
                 <input
                   id="doc-desc"
@@ -282,17 +351,20 @@ export function DocumentsPage() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Authorized board review release"
-                  className="mt-1.5 w-full rounded-md border border-[#26344b] bg-[#060911] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+                  className="vt-input mt-1.5 w-full px-3 py-2 text-xs"
                 />
               </div>
             </div>
 
-            {/* Right column: Eligible Recipients multi-select */}
+            {/* Right column: Eligible Recipients Multi-Select */}
             <div className="flex flex-col">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-300">
-                  Authorized Active Recipients ({selectedRecipients.length} selected){" "}
-                  <span className="text-rose-400">*</span>
+                <span className="text-xs font-medium text-[#202824]">
+                  Authorized Active Recipients{" "}
+                  <span className="ml-1 rounded bg-[#E8F1ED] px-1.5 py-0.5 font-mono text-[11px] text-[#347A6A]">
+                    {selectedRecipients.length} selected
+                  </span>{" "}
+                  <span className="text-[#C34D4D]">*</span>
                 </span>
                 {activeRecipients.items.length > 0 && (
                   <button
@@ -304,7 +376,7 @@ export function DocumentsPage() {
                           : activeRecipients.items.map((r) => r.id)
                       )
                     }
-                    className="text-[11px] font-medium text-sky-400 hover:text-sky-300"
+                    className="text-[11px] font-medium text-[#347A6A] hover:text-[#286454]"
                   >
                     {selectedRecipients.length === activeRecipients.items.length
                       ? "Clear All"
@@ -313,66 +385,82 @@ export function DocumentsPage() {
                 )}
               </div>
 
-              <div className="mt-1.5 flex-1 rounded-lg border border-[#1c2638] bg-[#060911] p-3">
+              <div className="mt-1.5 flex flex-1 flex-col rounded-lg border border-[#E5E5DE] bg-[#F7F6F2] p-3">
                 {activeRecipients.loading ? (
-                  <p className="py-6 text-center text-xs text-[#93a3ba]">Loading recipients...</p>
+                  <p className="py-8 text-center text-xs text-[#69736D]">Loading recipients...</p>
                 ) : activeRecipients.error ? (
                   <ErrorBanner title="Recipient query failed" message={activeRecipients.error} />
                 ) : activeRecipients.items.length === 0 ? (
-                  <div className="py-5 text-center text-xs">
-                    <p className="text-[#93a3ba]">No active eligible recipients found.</p>
+                  <div className="py-6 text-center text-xs">
+                    <p className="text-[#69736D]">No active eligible recipients found.</p>
                     <Link
                       to="/recipients"
-                      className="mt-2 inline-flex items-center gap-1 font-medium text-sky-400 hover:text-sky-300"
+                      className="mt-2 inline-flex items-center gap-1 font-medium text-[#347A6A] hover:text-[#286454]"
                     >
                       <Users aria-hidden="true" className="h-3.5 w-3.5" />
-                      <span>Register a recipient first</span>
+                      <span>Register a recipient first →</span>
                     </Link>
                   </div>
                 ) : (
-                  <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                    {activeRecipients.items.map((rec) => {
-                      const checked = selectedRecipients.includes(rec.id);
-                      return (
-                        <li key={rec.id}>
-                          <label
-                            className={`flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${
-                              checked
-                                ? "border-sky-500/45 bg-sky-500/10 text-slate-100"
-                                : "border-[#1c2638] bg-[#0b101b] text-slate-300 hover:border-[#2b3b57]"
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleRecipient(rec.id)}
-                                className="h-3.5 w-3.5 accent-sky-400"
-                              />
-                              <span className="truncate font-medium">{rec.full_name}</span>
-                            </div>
-                            <span className="shrink-0 font-mono text-[11px] text-sky-300">
-                              {rec.recipient_code}
-                            </span>
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <>
+                    {activeRecipients.items.length > 4 && (
+                      <input
+                        type="search"
+                        value={recipientFilter}
+                        onChange={(e) => setRecipientFilter(e.target.value)}
+                        placeholder="Filter active recipients..."
+                        aria-label="Filter active recipients"
+                        className="vt-input mb-2.5 w-full px-2.5 py-1.5 text-xs"
+                      />
+                    )}
+                    <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                      {filteredRecipients.map((rec) => {
+                        const checked = selectedRecipients.includes(rec.id);
+                        return (
+                          <li key={rec.id}>
+                            <label
+                              className={`flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${
+                                checked
+                                  ? "border-[#347A6A] bg-[#E8F1ED] text-[#202824]"
+                                  : "border-[#E5E5DE] bg-[#FFFFFF] text-[#69736D] hover:bg-[#F0EFE9] hover:text-[#202824]"
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleRecipient(rec.id)}
+                                  className="h-3.5 w-3.5 accent-[#347A6A]"
+                                />
+                                <span className="truncate font-medium text-[#202824]">
+                                  {rec.full_name}
+                                </span>
+                              </div>
+                              <span className="shrink-0 font-mono text-[11px] text-[#347A6A]">
+                                {rec.recipient_code}
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1c2638] pt-4">
-            <p className="flex items-center gap-1.5 text-xs text-[#93a3ba]">
-              <Lock aria-hidden="true" className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Single AES-256-GCM encryption shared; distinct ML-KEM-768 envelope per selected recipient.</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E5DE] pt-4">
+            <p className="flex items-center gap-1.5 text-xs text-[#69736D]">
+              <Lock aria-hidden="true" className="h-3.5 w-3.5 text-[#27845B]" />
+              <span>
+                Single AES-256-GCM ciphertext shared; unique ML-KEM-768 key envelope sealed per recipient.
+              </span>
             </p>
             <button
               type="submit"
               disabled={isUploading}
-              className="vt-action-btn inline-flex items-center gap-2 rounded-md border border-sky-500/40 bg-[#0284c7] px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+              className="vt-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs disabled:opacity-50"
             >
               <Send aria-hidden="true" className="h-3.5 w-3.5" />
               <span>{isUploading ? "Encrypting & Sealing..." : "Encrypt & Seal Packages"}</span>
@@ -381,7 +469,7 @@ export function DocumentsPage() {
         </form>
       </Panel>
 
-      {/* Document Registry + Cryptographic Inspector */}
+      {/* Document Registry + Sealed Packages Inspector */}
       <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
         <Panel
           title="Encrypted Document Registry"
@@ -392,127 +480,98 @@ export function DocumentsPage() {
           }
           icon={FileLock2}
           headingId="doc-registry-heading"
+          noPadding
         >
-          <form
+          <SearchFilterBar
+            searchId="doc-search"
+            searchLabel="Search documents"
+            searchValue={searchInput}
+            searchPlaceholder="Search title or filename..."
+            onSearchChange={setSearchInput}
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
               setAppliedSearch(searchInput);
             }}
-            className="mb-4 flex flex-wrap gap-2.5"
-          >
-            <div className="relative min-w-[14rem] flex-1">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#93a3ba]"
-              />
-              <label htmlFor="doc-search" className="sr-only">
-                Search documents
-              </label>
-              <input
-                id="doc-search"
-                type="search"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search title or filename..."
-                className="w-full rounded-md border border-[#26344b] bg-[#060911] py-2 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500"
-              />
-            </div>
-            <button
-              type="submit"
-              className="vt-action-btn rounded-md border border-[#26344b] bg-[#101726] px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-500/40"
-            >
-              Search
-            </button>
-          </form>
+          />
 
           {docsState.loading ? (
-            <LoadingState label="Loading encrypted documents..." />
+            <div className="p-5">
+              <LoadingState label="Loading encrypted documents..." />
+            </div>
           ) : docsState.error ? (
-            <ErrorBanner title="Document list unavailable" message={docsState.error} onRetry={loadDocuments} />
+            <div className="p-5">
+              <ErrorBanner
+                title="Document list unavailable"
+                message={docsState.error}
+                onRetry={loadDocuments}
+              />
+            </div>
           ) : docs.length === 0 ? (
-            <EmptyState
-              icon={FileLock2}
-              title="No Encrypted Documents Yet"
-              description="Upload a PDF above to seal it with AES-256-GCM and issue per-recipient ML-KEM-768 packages."
-            />
+            <div className="p-5">
+              <EmptyState
+                icon={FileLock2}
+                title="No Encrypted Documents Yet"
+                description="Upload a PDF above to seal it with AES-256-GCM and issue per-recipient ML-KEM-768 packages."
+              />
+            </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#1c2638] text-[11px] uppercase tracking-wider text-[#93a3ba]">
-                      <th className="py-2.5 pr-3 font-semibold">Document</th>
-                      <th className="py-2.5 pr-3 font-semibold">Size</th>
-                      <th className="py-2.5 pr-3 font-semibold">Envelopes</th>
-                      <th className="py-2.5 text-right font-semibold">Inspect</th>
+              <DataTable
+                columns={[
+                  { key: "doc", label: "Document" },
+                  { key: "size", label: "Size" },
+                  { key: "envelopes", label: "Envelopes" },
+                  { key: "inspect", label: "Inspect", align: "right" },
+                ]}
+              >
+                {docs.map((doc) => {
+                  const isSelected = selectedDocId === doc.id;
+                  return (
+                    <tr
+                      key={doc.id}
+                      className={`transition-colors hover:bg-[#F7F6F2] ${
+                        isSelected ? "bg-[#E8F1ED]/60" : ""
+                      }`}
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-[#202824]">{doc.title}</p>
+                        <p className="mt-0.5 font-mono text-[11px] text-[#69736D]">
+                          {doc.original_filename}
+                        </p>
+                      </td>
+                      <td className="px-5 py-3 font-mono text-[11px] text-[#69736D] tabular-nums">
+                        {formatBytes(doc.file_size_bytes)}
+                      </td>
+                      <td className="px-5 py-3">
+                        <StatusBadge variant="active" label={`${doc.distribution_count} sealed`} />
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => inspectDocument(doc.id)}
+                          className="vt-btn-secondary px-2.5 py-1.5 text-[11px]"
+                        >
+                          Packages
+                        </button>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#1c2638]">
-                    {docs.map((doc) => (
-                      <tr
-                        key={doc.id}
-                        className={`transition-colors hover:bg-[#101726]/70 ${
-                          selectedDocId === doc.id ? "bg-sky-500/5" : ""
-                        }`}
-                      >
-                        <td className="py-3 pr-3">
-                          <p className="font-semibold text-[#eef2f7]">{doc.title}</p>
-                          <p className="mt-0.5 font-mono text-[11px] text-[#93a3ba]">
-                            {doc.original_filename}
-                          </p>
-                        </td>
-                        <td className="py-3 pr-3 font-mono text-[11px] text-slate-300 tabular-nums">
-                          {formatBytes(doc.file_size_bytes)}
-                        </td>
-                        <td className="py-3 pr-3">
-                          <StatusBadge variant="active" label={`${doc.distribution_count} sealed`} />
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => inspectDocument(doc.id)}
-                            className="vt-action-btn rounded-md border border-[#26344b] bg-[#101726] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-sky-500/40"
-                          >
-                            Packages
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  );
+                })}
+              </DataTable>
 
-              {totalPages > 1 && (
-                <div className="mt-4 flex items-center justify-between border-t border-[#1c2638] pt-3 text-xs text-[#93a3ba]">
-                  <span className="tabular-nums">
-                    Page {page} of {totalPages}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="rounded-md border border-[#26344b] bg-[#101726] px-3 py-1 disabled:opacity-40"
-                    >
-                      Previous
-                    </button>
-                    <button
-                      type="button"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((p) => p + 1)}
-                      className="rounded-md border border-[#26344b] bg-[#101726] px-3 py-1 disabled:opacity-40"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              )}
+              <PaginationControls
+                padded
+                page={page}
+                totalPages={totalPages}
+                onPrev={() => setPage((p) => Math.max(1, p - 1))}
+                onNext={() => setPage((p) => p + 1)}
+              />
             </>
           )}
         </Panel>
 
-        {/* Distribution Packages & Digests */}
+        {/* Distribution Packages & Cryptographic Digests */}
         <Panel
           title="Sealed Recipient Packages"
           subtitle="Download offline .zip bundles for Desktop decryption"
@@ -523,7 +582,7 @@ export function DocumentsPage() {
             <EmptyState
               icon={Download}
               title="Select a Document"
-              description="Click 'Packages' on any encrypted document to inspect SHA-256 hashes and download recipient-specific .zip archives."
+              description="Click 'Packages' on any encrypted document to inspect SHA-256 digests and download recipient-specific .zip archives."
             />
           ) : detailState.loading ? (
             <LoadingState label="Loading document packages..." />
@@ -531,63 +590,96 @@ export function DocumentsPage() {
             <ErrorBanner title="Failed to load document" message={detailState.error} />
           ) : detailState.data ? (
             <div className="space-y-4">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#eef2f7]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5DE] pb-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[#202824]">
                     {detailState.data.title}
                   </p>
-                  <StatusBadge variant="verified" label={detailState.data.encryption_algorithm} />
+                  <p className="mt-0.5 font-mono text-[11px] text-[#69736D]">
+                    {detailState.data.original_filename}
+                  </p>
                 </div>
-                <p className="mt-1 font-mono text-[11px] text-[#93a3ba]">
-                  ID: {detailState.data.id}
-                </p>
+                <StatusBadge variant="verified" label={detailState.data.encryption_algorithm} />
               </div>
+
+              <dl>
+                <KeyValueRow label="Document UUID" labelWidthClass="sm:grid-cols-[8.5rem_1fr]">
+                  <CopyableHash value={detailState.data.id} label="document UUID" />
+                </KeyValueRow>
+                <KeyValueRow label="Original Size" labelWidthClass="sm:grid-cols-[8.5rem_1fr]">
+                  <span className="font-mono tabular-nums">
+                    {formatBytes(detailState.data.file_size_bytes)}
+                  </span>
+                </KeyValueRow>
+              </dl>
 
               <ExpandableDetails title="Cryptographic Ciphertext & Plaintext Digests">
                 <div className="space-y-2.5 text-xs">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
+                    <p className="text-[11px] uppercase tracking-wider text-[#69736D]">
                       Original Plaintext SHA-256
                     </p>
-                    <CopyableHash value={detailState.data.original_sha256} label="original SHA-256" />
+                    <div className="mt-1">
+                      <CopyableHash value={detailState.data.original_sha256} label="original SHA-256" />
+                    </div>
                   </div>
                   <div>
-                    <p className="text-[11px] uppercase tracking-wider text-[#93a3ba]">
+                    <p className="text-[11px] uppercase tracking-wider text-[#69736D]">
                       Shared Encrypted Artifact SHA-256
                     </p>
-                    <CopyableHash value={detailState.data.encrypted_sha256} label="encrypted SHA-256" />
+                    <div className="mt-1">
+                      <CopyableHash value={detailState.data.encrypted_sha256} label="encrypted SHA-256" />
+                    </div>
                   </div>
                 </div>
               </ExpandableDetails>
 
               <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#93a3ba]">
-                  Per-Recipient ML-KEM-768 Packages ({detailState.data.distributions.length})
-                </p>
-                {detailState.data.distributions.map((dist) => (
-                  <div
-                    key={dist.distribution_id}
-                    className="veritas-subpanel flex flex-wrap items-center justify-between gap-2.5 p-3"
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#69736D]">
+                    Per-Recipient ML-KEM-768 Packages ({detailState.data.distributions.length})
+                  </p>
+                  <Link
+                    to="/distribution"
+                    className="text-[11px] font-medium text-[#347A6A] hover:text-[#286454]"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-[#eef2f7]">
-                        {dist.full_name}{" "}
-                        <span className="font-mono text-sky-300">({dist.recipient_code})</span>
-                      </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-[#93a3ba]">
-                        {dist.kem_algorithm} + {dist.hkdf_algorithm}
-                      </p>
-                    </div>
-                    <a
-                      href={getDistributionPackageUrl(detailState.data.id, dist.recipient_id)}
-                      download
-                      className="vt-action-btn inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                    Open Distribution Matrix →
+                  </Link>
+                </div>
+                {detailState.data.distributions.map((dist) => {
+                  const downloadAllowed =
+                    dist.distribution_status === "active" && dist.recipient_status === "active";
+                  return (
+                    <div
+                      key={dist.distribution_id}
+                      className="veritas-subpanel flex flex-wrap items-center justify-between gap-2.5 p-3"
                     >
-                      <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                      <span>Download .zip</span>
-                    </a>
-                  </div>
-                ))}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium text-[#202824]">
+                          {dist.full_name}{" "}
+                          <span className="font-mono text-[#347A6A]">({dist.recipient_code})</span>
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-[#69736D]">
+                          {dist.kem_algorithm} + {dist.hkdf_algorithm}
+                        </p>
+                      </div>
+                      {downloadAllowed ? (
+                        <a
+                          href={getDistributionPackageUrl(detailState.data.id, dist.recipient_id)}
+                          download
+                          className="vt-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
+                        >
+                          <Download aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
+                          <span>Download .zip</span>
+                        </a>
+                      ) : (
+                        <span className="font-mono text-[11px] text-[#C34D4D]">
+                          Package Disabled ({dist.recipient_status})
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : null}

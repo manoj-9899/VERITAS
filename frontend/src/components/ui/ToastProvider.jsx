@@ -7,19 +7,19 @@ const ToastContext = createContext({
 
 const TONE_CLASSES = {
   success: {
-    box: "border-emerald-500/40 bg-[#0b1514] text-emerald-200",
+    box: "border-[#E5E5DE] border-l-[3px] border-l-[#27845B] bg-[#FFFFFF] text-[#202824]",
     Icon: CheckCircle2,
-    iconClass: "text-emerald-400",
+    iconClass: "text-[#27845B]",
   },
   error: {
-    box: "border-rose-500/40 bg-[#180c12] text-rose-200",
+    box: "border-[#E5E5DE] border-l-[3px] border-l-[#C34D4D] bg-[#FFFFFF] text-[#202824]",
     Icon: AlertTriangle,
-    iconClass: "text-rose-400",
+    iconClass: "text-[#C34D4D]",
   },
   info: {
-    box: "border-sky-500/40 bg-[#0b1322] text-sky-200",
+    box: "border-[#E5E5DE] border-l-[3px] border-l-[#4779A8] bg-[#FFFFFF] text-[#202824]",
     Icon: Info,
-    iconClass: "text-sky-400",
+    iconClass: "text-[#4779A8]",
   },
 };
 
@@ -56,14 +56,14 @@ export function ToastProvider({ children }) {
             <div
               key={toast.id}
               role="status"
-              className={`pointer-events-auto flex items-start justify-between gap-3 rounded-lg border p-3.5 shadow-xl ${style.box}`}
+              className={`pointer-events-auto flex items-start justify-between gap-3 rounded-lg border p-3.5 shadow-lg ${style.box}`}
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${style.iconClass}`} />
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold">{toast.title}</p>
+                  <p className="text-xs font-semibold text-[#202824]">{toast.title}</p>
                   {toast.message && (
-                    <p className="mt-0.5 break-words text-[11px] opacity-85">{toast.message}</p>
+                    <p className="mt-0.5 break-words text-[11px] text-[#69736D]">{toast.message}</p>
                   )}
                 </div>
               </div>
@@ -71,7 +71,7 @@ export function ToastProvider({ children }) {
                 type="button"
                 onClick={() => dismiss(toast.id)}
                 aria-label="Dismiss notification"
-                className="rounded p-0.5 opacity-75 hover:opacity-100"
+                className="rounded p-0.5 text-[#929A94] hover:text-[#202824]"
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>

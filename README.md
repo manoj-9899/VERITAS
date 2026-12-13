@@ -199,6 +199,7 @@ npm --prefix frontend run build
 
 ## Detailed Design Documentation
 
+- **[Complete Step-by-Step Beginner Setup & Usage Guide](docs/complete_beginner_guide.md)**
 - [End-to-End Local Demo Guide](docs/demo_guide.md)
 - [System Architecture](docs/architecture.md)
 - [Cryptographic Design](docs/cryptographic_design.md)

@@ -3,15 +3,15 @@ import { AlertTriangle, CheckCircle2, HelpCircle, XCircle } from "lucide-react";
 const CATEGORY_LABELS = {
   observed: {
     text: "Observed",
-    classes: "border-sky-500/35 bg-sky-500/10 text-sky-300",
+    classes: "border-[#4779A8]/25 bg-[#EDF3F9] text-[#4779A8]",
   },
   cryptographically_verified: {
     text: "Cryptographically Verified",
-    classes: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+    classes: "border-[#27845B]/25 bg-[#EAF5EF] text-[#27845B]",
   },
   assumption_boundary: {
     text: "Unresolved / Boundary",
-    classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+    classes: "border-[#B7791F]/25 bg-[#FDF6E7] text-[#B7791F]",
   },
 };
 
@@ -148,12 +148,12 @@ export function EvidenceChainTimeline({ report }) {
       aria-labelledby="evidence-chain-heading"
       className="veritas-panel veritas-surface-border p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1c2638] pb-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5DE] pb-3.5">
         <div>
-          <h3 id="evidence-chain-heading" className="text-[15px] font-semibold text-[#eef2f7]">
+          <h3 id="evidence-chain-heading" className="font-headline text-lg font-medium text-[#202824]">
             Cryptographic Evidence Chain
           </h3>
-          <p className="mt-0.5 text-xs text-[#93a3ba]">
+          <p className="mt-0.5 text-xs text-[#69736D]">
             Separates observed telemetry, cryptographically verified proofs, and unresolved boundaries.
           </p>
         </div>
@@ -172,45 +172,45 @@ export function EvidenceChainTimeline({ report }) {
             CATEGORY_LABELS[stage.category] || CATEGORY_LABELS.observed;
 
           let StateIcon = CheckCircle2;
-          let iconClass = "text-emerald-400";
-          let borderClass = "border-[#1c2638] border-l-emerald-500/70";
+          let iconClass = "text-[#27845B]";
+          let borderClass = "border-[#E5E5DE] border-l-[#27845B]";
           if (!stage.passed) {
             if (isUnavailable) {
               StateIcon = stage.status === "NOT_EVALUATED" ? HelpCircle : AlertTriangle;
-              iconClass = "text-amber-400";
-              borderClass = "border-[#1c2638] border-l-amber-500/70";
+              iconClass = "text-[#B7791F]";
+              borderClass = "border-[#E5E5DE] border-l-[#B7791F]";
             } else {
               StateIcon = XCircle;
-              iconClass = "text-rose-400";
-              borderClass = "border-[#1c2638] border-l-rose-500/80";
+              iconClass = "text-[#C34D4D]";
+              borderClass = "border-[#E5E5DE] border-l-[#C34D4D]";
             }
           }
 
           return (
             <li
               key={stage.index}
-              className={`rounded-lg border border-l-4 ${borderClass} bg-[#060911]/85 p-3.5`}
+              className={`rounded-md border border-l-4 ${borderClass} bg-[#F7F6F2] p-3.5`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5">
                   <StateIcon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${iconClass}`} />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#eef2f7] tabular-nums">
+                    <p className="text-sm font-medium text-[#202824] tabular-nums">
                       {stage.index}. {stage.title}
                     </p>
-                    <p className="mt-1 text-xs text-slate-300">{stage.detail}</p>
-                    <p className="mt-1.5 break-all font-mono text-[11px] text-[#93a3ba]">
+                    <p className="mt-1 text-xs text-[#69736D]">{stage.detail}</p>
+                    <p className="mt-1.5 break-all font-mono text-[11px] text-[#929A94]">
                       Ref: {stage.identifier}
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${catBadge.classes}`}
+                    className={`rounded border px-2 py-0.5 text-[11px] font-medium ${catBadge.classes}`}
                   >
                     {catBadge.text}
                   </span>
-                  <span className="rounded-md border border-[#26344b] bg-[#101726] px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                  <span className="rounded border border-[#E5E5DE] bg-[#FFFFFF] px-2 py-0.5 font-mono text-[11px] text-[#202824]">
                     {stage.status}
                   </span>
                 </div>

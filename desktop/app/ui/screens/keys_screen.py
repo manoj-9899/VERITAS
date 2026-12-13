@@ -110,16 +110,16 @@ class KeysScreen(QWidget):
         self.confirm_pass_input.setPlaceholderText("Confirm vault passphrase")
         create_layout.addWidget(self.confirm_pass_input)
 
-        self.create_btn = QPushButton("Generate PQC Keys & Create Encrypted Vault")
+        self.create_btn = QPushButton("Generate PQC Keys && Create Encrypted Vault")
         self.create_btn.setObjectName("PrimaryButton")
         self.create_btn.clicked.connect(self._handle_create_vault)
         create_layout.addWidget(self.create_btn, alignment=Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.create_card)
 
-        # 2. Unlock / Lock card
+        # 2. Unlock card (shown only when vault exists and is locked; Lock Vault lives in top header)
         self.unlock_card, unlock_layout = create_card(
-            "Vault Access Control",
-            "Unlock your local vault when needed, and lock it when finished.",
+            "Unlock Local Key Vault",
+            "Enter your passphrase to unlock decryption and UUID binding in memory. Use 'Lock Vault' in the top bar when finished.",
         )
         unlock_row = QHBoxLayout()
         self.unlock_pass_input = QLineEdit()
@@ -141,8 +141,8 @@ class KeysScreen(QWidget):
 
         # 3. Identity & Fingerprint card
         self.identity_card, id_layout = create_card(
-            "Public Identity & Fingerprints",
-            "Share only your exported public identity JSON and verify fingerprints out-of-band with your administrator.",
+            "Step 1: Public Identity & Fingerprints",
+            "Export veritas_public_identity.json and upload it in Web Console → Recipients (private keys stay in this vault).",
         )
         self.meta_label = QLabel()
         self.meta_label.setObjectName("MonoValue")
@@ -174,10 +174,9 @@ class KeysScreen(QWidget):
 
         # 4. Backend Recipient UUID binding card
         self.binding_card, bind_layout = create_card(
-            "Registered Backend Recipient ID Binding",
-            "After your administrator registers your exported public keys, paste your verified "
-            "backend Recipient UUID here while the vault is unlocked. Package imports verify "
-            "against this ML-DSA-65 signed local binding and never trust package data alone.",
+            "Step 2: Bind Registered Backend Recipient UUID",
+            "After registering your exported JSON in Web Console → Recipients, copy your assigned Recipient UUID "
+            "and paste it below while the vault is unlocked.",
         )
         self.bound_id_label = QLabel("Bound Recipient UUID: Not bound yet")
         self.bound_id_label.setObjectName("MonoValue")
@@ -213,7 +212,7 @@ class KeysScreen(QWidget):
         self.refresh()
 
     def _show_feedback(self, message: str, *, is_error: bool = False) -> None:
-        color = "#fda4af" if is_error else "#6ee7b7"
+        color = "#C34D4D" if is_error else "#27845B"
         self.feedback_label.setStyleSheet(f"color: {color}; font-size: 12px;")
         self.feedback_label.setText(message)
         self.feedback_frame.show()
@@ -224,13 +223,13 @@ class KeysScreen(QWidget):
         unlocked = self.vault_manager.is_unlocked()
 
         self.create_card.setVisible(not exists)
-        self.unlock_card.setVisible(exists)
+        self.unlock_card.setVisible(exists and not unlocked)
         self.identity_card.setVisible(exists)
         self.binding_card.setVisible(exists)
 
         self.unlock_pass_input.setVisible(exists and not unlocked)
         self.unlock_btn.setVisible(exists and not unlocked)
-        self.lock_btn.setVisible(exists and unlocked)
+        self.lock_btn.setVisible(False)  # Top header Lock Vault handles locking without duplicate UI buttons
         self.recipient_id_input.setEnabled(unlocked)
         self.bind_btn.setEnabled(unlocked)
 
@@ -253,8 +252,7 @@ class KeysScreen(QWidget):
             self.reg_status_label.setText(
                 "Registration Status: Bound to Recipient UUID & Ready for Package Decryption."
                 if bound_id
-                else "Registration Status: Ready for Administrator Registration "
-                "(export JSON, register via POST /api/recipients, then bind your Recipient UUID below)."
+                else "Registration Status: Export public JSON above → register in Web Console → Recipients → paste your UUID below."
             )
             self.kem_fp_row.set_fingerprint(meta.kem_key_fingerprint)
             self.dsa_fp_row.set_fingerprint(meta.dsa_key_fingerprint)

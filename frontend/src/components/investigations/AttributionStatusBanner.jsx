@@ -4,25 +4,25 @@ import { CopyableHash } from "./CopyableHash.jsx";
 
 const TONE_CLASSES = {
   verified: {
-    container: "border-emerald-500/40 bg-emerald-500/10",
-    badge: "border-emerald-500/50 bg-emerald-500/20 text-emerald-200",
-    title: "text-emerald-200",
+    container: "border-[#27845B]/30 bg-[#EAF5EF]",
+    badge: "border-[#27845B]/30 bg-[#FFFFFF] text-[#27845B]",
+    title: "text-[#27845B]",
     Icon: CheckCircle2,
-    iconColor: "text-emerald-400",
+    iconColor: "text-[#27845B]",
   },
   warning: {
-    container: "border-amber-500/40 bg-amber-500/10",
-    badge: "border-amber-500/50 bg-amber-500/20 text-amber-200",
-    title: "text-amber-200",
+    container: "border-[#B7791F]/30 bg-[#FDF6E7]",
+    badge: "border-[#B7791F]/30 bg-[#FFFFFF] text-[#B7791F]",
+    title: "text-[#B7791F]",
     Icon: AlertTriangle,
-    iconColor: "text-amber-400",
+    iconColor: "text-[#B7791F]",
   },
   error: {
-    container: "border-rose-500/40 bg-rose-500/10",
-    badge: "border-rose-500/50 bg-rose-500/20 text-rose-200",
-    title: "text-rose-200",
+    container: "border-[#C34D4D]/30 bg-[#FCEAEA]",
+    badge: "border-[#C34D4D]/30 bg-[#FFFFFF] text-[#C34D4D]",
+    title: "text-[#C34D4D]",
     Icon: ShieldAlert,
-    iconColor: "text-rose-400",
+    iconColor: "text-[#C34D4D]",
   },
 };
 
@@ -43,34 +43,34 @@ export function AttributionStatusBanner({ report }) {
   return (
     <section
       aria-labelledby="attribution-verdict-heading"
-      className={`veritas-surface-border rounded-xl border p-5 ${style.container}`}
+      className={`veritas-surface-border rounded-lg border p-5 ${style.container}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <Icon aria-hidden="true" className={`mt-0.5 h-6 w-6 shrink-0 ${style.iconColor}`} />
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 id="attribution-verdict-heading" className={`text-lg font-semibold ${style.title}`}>
+              <h2 id="attribution-verdict-heading" className={`font-headline text-xl font-medium ${style.title}`}>
                 {meta.label}
               </h2>
               <span
-                className={`rounded-md border px-2.5 py-0.5 font-mono text-xs font-semibold ${style.badge}`}
+                className={`rounded border px-2.5 py-0.5 font-mono text-xs font-medium ${style.badge}`}
               >
                 {report.overall_attribution_status}
               </span>
             </div>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#eef2f7]">{report.summary}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#202824]">{report.summary}</p>
             {!isVerified && (
-              <p className="mt-1 text-xs text-slate-300/90">{meta.summaryLabel}</p>
+              <p className="mt-1 text-xs text-[#69736D]">{meta.summaryLabel}</p>
             )}
           </div>
         </div>
       </div>
 
       {isVerified && (
-        <div className="mt-4 grid gap-3 rounded-lg border border-emerald-500/30 bg-[#060911]/85 p-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid gap-3 rounded-md border border-[#27845B]/25 bg-[#FFFFFF] p-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300/90">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#27845B]">
               Verified Recipient ID
             </p>
             <div className="mt-1">
@@ -78,7 +78,7 @@ export function AttributionStatusBanner({ report }) {
             </div>
           </div>
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300/90">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#27845B]">
               Verified Document ID
             </p>
             <div className="mt-1">
@@ -86,10 +86,10 @@ export function AttributionStatusBanner({ report }) {
             </div>
           </div>
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300/90">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#27845B]">
               Session Watermark &amp; Ledger Block
             </p>
-            <p className="mt-1 break-all font-mono text-xs text-slate-100 tabular-nums">
+            <p className="mt-1 break-all font-mono text-xs text-[#202824] tabular-nums">
               {report.watermark_id} · Block #{report.block_height} ({report.quorum_signature_count}/4 sigs)
             </p>
           </div>

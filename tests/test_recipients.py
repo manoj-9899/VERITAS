@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 import pytest
 from sqlalchemy import inspect
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from backend.app.core.config import Settings
 from backend.app.db.init_db import init_db
@@ -379,5 +379,203 @@ def test_database_constraints_and_document_recipient_relationship(
             with pytest.raises(IntegrityError):
                 db.commit()
             db.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_validation_errors_malformed_json_fingerprints_and_cors_headers(
+    tmp_path: Path,
+) -> None:
+    app, engine, _ = _build_test_context(tmp_path)
+    allowed_origin = "http://127.0.0.1:5173"
+    disallowed_origin = "http://evil.example:9999"
+    try:
+        # 1. Preflight OPTIONS succeeds with explicit allowed origin (no wildcard)
+        pre = _request(
+            app,
+            "OPTIONS",
+            "/api/recipients",
+            headers={
+                "Origin": allowed_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert pre.status_code == 200
+        assert pre.headers.get("access-control-allow-origin") == allowed_origin
+
+        # Disallowed origin preflight rejected without Access-Control-Allow-Origin
+        bad_pre = _request(
+            app,
+            "OPTIONS",
+            "/api/recipients",
+            headers={
+                "Origin": disallowed_origin,
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert bad_pre.status_code == 400
+        assert "access-control-allow-origin" not in bad_pre.headers
+
+        # 2. Pydantic field_validator ValueError (invalid email 'alice@demo') returns 422 JSON + CORS
+        bad_email, _, _ = _make_registration_payload(
+            code="REC-BAD-EMAIL", email="alice@demo"
+        )
+        r_email = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json=bad_email,
+            headers={"Origin": allowed_origin},
+        )
+        assert r_email.status_code == 422
+        assert r_email.headers.get("access-control-allow-origin") == allowed_origin
+        err_email = r_email.json()["error"]
+        assert err_email["code"] == "VALIDATION_ERROR"
+        assert "Invalid email address format" in err_email["message"]
+        assert isinstance(err_email["details"], list)
+
+        # 3. Malformed JSON returns clean 422 + CORS
+        r_malformed = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            content=b"{not-valid-json",
+            headers={
+                "Content-Type": "application/json",
+                "Origin": allowed_origin,
+            },
+        )
+        assert r_malformed.status_code == 422
+        assert r_malformed.headers.get("access-control-allow-origin") == allowed_origin
+        assert r_malformed.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # 4. Missing required fields returns 422 + CORS
+        r_missing = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json={"recipient_code": "REC-ONLY-CODE"},
+            headers={"Origin": allowed_origin},
+        )
+        assert r_missing.status_code == 422
+        assert r_missing.headers.get("access-control-allow-origin") == allowed_origin
+        assert r_missing.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # 5. Private-key extra fields strictly forbidden
+        with_secret, _, _ = _make_registration_payload(
+            code="REC-SECRET", email="sec@veritas.local"
+        )
+        with_secret["kem_secret_key_b64"] = "AAAA"
+        r_secret = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json=with_secret,
+            headers={"Origin": allowed_origin},
+        )
+        assert r_secret.status_code == 422
+        assert r_secret.headers.get("access-control-allow-origin") == allowed_origin
+
+        # 6. Fingerprint verification: mismatched fingerprint rejected (422)
+        bad_fp, kem_pk, dsa_pk = _make_registration_payload(
+            code="REC-BAD-FP", email="fp@veritas.local"
+        )
+        bad_fp["kem_key_fingerprint"] = "0" * 64
+        bad_fp["dsa_key_fingerprint"] = public_key_fingerprint(dsa_pk)
+        r_fp = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json=bad_fp,
+            headers={"Origin": allowed_origin},
+        )
+        assert r_fp.status_code == 422
+        assert r_fp.headers.get("access-control-allow-origin") == allowed_origin
+        assert r_fp.json()["error"]["code"] == "KEY_FINGERPRINT_MISMATCH"
+
+        # 7. Matching fingerprints succeed (201), and re-registering same keys returns 409
+        good_fp = dict(bad_fp)
+        good_fp["recipient_code"] = "REC-GOOD-FP"
+        good_fp["kem_key_fingerprint"] = public_key_fingerprint(kem_pk)
+        r_ok = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json=good_fp,
+            headers={"Origin": allowed_origin},
+        )
+        assert r_ok.status_code == 201
+        assert r_ok.headers.get("access-control-allow-origin") == allowed_origin
+
+        dup_keys = dict(good_fp)
+        dup_keys["recipient_code"] = "REC-DUP-KEYS"
+        dup_keys["email"] = "dupkeys@veritas.local"
+        r_dup_keys = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json=dup_keys,
+            headers={"Origin": allowed_origin},
+        )
+        assert r_dup_keys.status_code == 409
+        assert r_dup_keys.headers.get("access-control-allow-origin") == allowed_origin
+        assert r_dup_keys.json()["error"]["code"] == "DUPLICATE_PUBLIC_KEY"
+    finally:
+        engine.dispose()
+
+
+def test_database_failure_and_unhandled_500_preserve_cors_headers(
+    tmp_path: Path,
+) -> None:
+    app, engine, session_factory = _build_test_context(tmp_path)
+    allowed_origin = "http://127.0.0.1:5173"
+
+    def broken_db():
+        session = session_factory()
+
+        def failing_commit():
+            raise SQLAlchemyError("simulated disk I/O error on /secret/veritas.db")
+
+        session.commit = failing_commit  # type: ignore[method-assign]
+        try:
+            yield session
+        finally:
+            session.close()
+
+    try:
+        app.dependency_overrides[get_db] = broken_db
+        payload, _, _ = _make_registration_payload(
+            code="REC-DB-ERR", email="dberr@veritas.local"
+        )
+        r_db = _request(
+            app,
+            "POST",
+            "/api/recipients",
+            json=payload,
+            headers={"Origin": allowed_origin},
+        )
+        assert r_db.status_code == 500
+        assert r_db.headers.get("access-control-allow-origin") == allowed_origin
+        body = r_db.json()["error"]
+        assert body["code"] == "DATABASE_ERROR"
+        assert "/secret/veritas.db" not in body["message"]
+
+        # Also simulate an unexpected non-SQLAlchemy crash in a route
+        @app.get("/api/_test-crash")
+        def _crash():
+            raise RuntimeError("sensitive internal traceback detail")
+
+        r_crash = _request(
+            app,
+            "GET",
+            "/api/_test-crash",
+            headers={"Origin": allowed_origin},
+        )
+        assert r_crash.status_code == 500
+        assert r_crash.headers.get("access-control-allow-origin") == allowed_origin
+        crash_body = r_crash.json()["error"]
+        assert crash_body["code"] == "INTERNAL_SERVER_ERROR"
+        assert "sensitive internal" not in crash_body["message"]
     finally:
         engine.dispose()

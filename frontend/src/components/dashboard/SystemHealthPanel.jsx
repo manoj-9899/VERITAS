@@ -40,19 +40,19 @@ export function SystemHealthPanel({
       {connectionState === "disconnected" && error && (
         <div
           role="alert"
-          className="mb-4 rounded-lg border border-rose-500/35 bg-rose-950/30 p-4 text-sm text-rose-200"
+          className="mb-4 rounded-lg border border-[#C34D4D]/25 bg-[#FCEAEA] p-4 text-sm text-[#202824]"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle
               aria-hidden="true"
-              className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+              className="mt-0.5 h-4 w-4 shrink-0 text-[#C34D4D]"
             />
             <div className="min-w-0 flex-1">
-              <p className="font-medium text-rose-100">{error.message}</p>
-              <p className="mt-2 text-xs text-rose-200/80">
+              <p className="font-medium text-[#202824]">{error.message}</p>
+              <p className="mt-2 text-xs text-[#69736D]">
                 Start the local VERITAS stack from the repository root:
               </p>
-              <pre className="mt-2 overflow-x-auto rounded border border-rose-500/25 bg-[#060911] px-3 py-2 font-mono text-xs text-slate-200">
+              <pre className="mt-2 overflow-x-auto rounded border border-[#C34D4D]/25 bg-[#FFFFFF] px-3 py-2 font-mono text-xs text-[#202824]">
                 ./scripts/start_all.sh
               </pre>
             </div>
@@ -62,28 +62,28 @@ export function SystemHealthPanel({
 
       <dl className="grid gap-3 sm:grid-cols-2">
         <div className="veritas-subpanel p-3.5">
-          <dt className="text-[11px] font-medium uppercase tracking-wider text-[#93a3ba]">
+          <dt className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
             Health Endpoint
           </dt>
-          <dd className="mt-1 truncate font-mono text-xs text-slate-200">
+          <dd className="mt-1 truncate font-mono text-xs text-[#202824]">
             {ENV.API_BASE_URL}/api/system/health
           </dd>
         </div>
 
         <div className="veritas-subpanel p-3.5">
-          <dt className="text-[11px] font-medium uppercase tracking-wider text-[#93a3ba]">
+          <dt className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
             Last Telemetry Poll
           </dt>
-          <dd className="mt-1 font-mono text-xs text-slate-200 tabular-nums">
+          <dd className="mt-1 font-mono text-xs text-[#202824] tabular-nums">
             {formattedTime}
           </dd>
         </div>
 
         <div className="veritas-subpanel p-3.5">
-          <dt className="text-[11px] font-medium uppercase tracking-wider text-[#93a3ba]">
+          <dt className="text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
             Control Plane Build
           </dt>
-          <dd className="mt-1 font-mono text-xs text-slate-200">
+          <dd className="mt-1 font-mono text-xs text-[#202824]">
             {healthData
               ? `${healthData.application} v${healthData.version}`
               : "Unavailable"}
@@ -91,11 +91,11 @@ export function SystemHealthPanel({
         </div>
 
         <div className="veritas-subpanel p-3.5">
-          <dt className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#93a3ba]">
-            <Database aria-hidden="true" className="h-3.5 w-3.5 text-sky-400" />
+          <dt className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#69736D]">
+            <Database aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
             <span>SQLite Persistence</span>
           </dt>
-          <dd className="mt-1 font-mono text-xs text-slate-200">
+          <dd className="mt-1 font-mono text-xs text-[#202824]">
             {healthData?.database
               ? `${healthData.database.engine} (${healthData.database.status}) · schema ${healthData.database.schema_version || "n/a"}`
               : "Unavailable"}
@@ -103,8 +103,8 @@ export function SystemHealthPanel({
         </div>
       </dl>
 
-      <div className="mt-4 flex items-center gap-2 border-t border-[#1c2638] pt-3 text-xs text-[#93a3ba]">
-        <Terminal aria-hidden="true" className="h-3.5 w-3.5 text-sky-400" />
+      <div className="mt-4 flex items-center gap-2 border-t border-[#E5E5DE] pt-3 text-xs text-[#929A94]">
+        <Terminal aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
         <span>
           Strict localhost binding active; external outbound telemetry is disabled.
         </span>

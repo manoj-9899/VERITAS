@@ -7,7 +7,7 @@ import sys
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from desktop.app.config import DesktopConfig
-from desktop.app.theme import DARK_NAVY_QSS
+from desktop.app.theme import LIGHT_EDITORIAL_QSS
 from desktop.app.ui.main_window import VeritasDesktopWindow
 from desktop.app.vault import KeyVaultManager
 
@@ -17,10 +17,10 @@ def create_desktop_app(
     *,
     vault_manager: KeyVaultManager | None = None,
 ) -> tuple[QApplication, VeritasDesktopWindow]:
-    """Initialize QApplication, apply dark navy theme, and build main window."""
+    """Initialize QApplication, apply Light Editorial theme, and build main window."""
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName("VERITAS Desktop")
-    app.setStyleSheet(DARK_NAVY_QSS)
+    app.setStyleSheet(LIGHT_EDITORIAL_QSS)
 
     manager = vault_manager or KeyVaultManager(DesktopConfig())
     window = VeritasDesktopWindow(vault_manager=manager)

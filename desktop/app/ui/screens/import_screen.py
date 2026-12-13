@@ -95,6 +95,8 @@ class ImportPackageScreen(QWidget):
         self._parsed_package: ParsedVeritasPackage | None = None
         self._decrypted_result: DecryptedDocumentResult | None = None
         self._last_provenance_event_id: str | None = None
+        self._pdf_saved: bool = False
+        self._provenance_exported: bool = False
         self._worker_thread: QThread | None = None
         self._worker: DecryptionWorker | None = None
         self._current_state = "No package selected"
@@ -109,11 +111,19 @@ class ImportPackageScreen(QWidget):
 
         subtitle = QLabel(
             "Select an encrypted VERITAS distribution ZIP package, verify integrity, embed a "
-            "unique session watermark, verify extraction, and save the watermarked PDF locally."
+            "unique session watermark, verify extraction, and save both the watermarked PDF and signed provenance JSON."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
+
+        self.steps_label = QLabel()
+        self.steps_label.setStyleSheet(
+            "background: #FFFFFF; border: 1px solid #E5E5DE; border-radius: 6px; "
+            "padding: 8px 12px; color: #202824; font-size: 12px;"
+        )
+        self.steps_label.setWordWrap(True)
+        layout.addWidget(self.steps_label)
 
         # 1. Package selection + State banner
         pkg_card, pkg_layout = create_card(
@@ -201,7 +211,7 @@ class ImportPackageScreen(QWidget):
             "Decrypts locally via ML-KEM-768 + AES-256-GCM, embeds a unique session watermark, and verifies extraction.",
         )
         btn_row = QHBoxLayout()
-        self.decrypt_btn = QPushButton("Decrypt & Watermark Document")
+        self.decrypt_btn = QPushButton("Decrypt && Watermark Document")
         self.decrypt_btn.setObjectName("PrimaryButton")
         self.decrypt_btn.clicked.connect(self._handle_start_decryption)
         btn_row.addWidget(self.decrypt_btn)
@@ -252,7 +262,7 @@ class ImportPackageScreen(QWidget):
         self.state_label.setText(f"State: {state_name}")
 
     def _show_feedback(self, message: str, *, is_error: bool = False) -> None:
-        color = "#fda4af" if is_error else "#6ee7b7"
+        color = "#C34D4D" if is_error else "#27845B"
         self.feedback_label.setStyleSheet(f"color: {color}; font-size: 12px;")
         self.feedback_label.setText(message)
         self.feedback_frame.show()
@@ -262,6 +272,8 @@ class ImportPackageScreen(QWidget):
         self.clear_transient_plaintext()
         self._parsed_package = None
         self._last_provenance_event_id = None
+        self._pdf_saved = False
+        self._provenance_exported = False
         self._set_state("Package validation")
         self.package_path_label.setText(str(zip_path))
 
@@ -337,12 +349,25 @@ class ImportPackageScreen(QWidget):
             if self._parsed_package is None:
                 if self._current_state != "Decryption failed":
                     self._set_state("No package selected")
+            elif not vault_exists:
+                self._set_state("Key vault not created")
             elif not unlocked:
                 self._set_state("Vault locked")
             elif bound_id is None:
-                self._set_state("Vault locked")
+                self._set_state("Recipient UUID not bound")
             else:
                 self._set_state("Ready to decrypt")
+
+        step1_mark = "✓" if self._parsed_package is not None else "1"
+        step2_mark = "✓" if (unlocked and bound_id is not None) else "2"
+        step3_mark = "✓" if (self._last_provenance_event_id is not None) else "3"
+        step4_mark = "✓" if (self._pdf_saved and self._provenance_exported) else "4"
+        self.steps_label.setText(
+            f"[{step1_mark}] Select Package ZIP   →   "
+            f"[{step2_mark}] Unlock Vault & Bind UUID   →   "
+            f"[{step3_mark}] Decrypt & Embed Watermark   →   "
+            f"[{step4_mark}] Save PDF & Export Provenance JSON"
+        )
 
         can_decrypt = (
             self._parsed_package is not None
@@ -385,6 +410,8 @@ class ImportPackageScreen(QWidget):
             return
         self.clear_transient_plaintext()
         self._last_provenance_event_id = None
+        self._pdf_saved = False
+        self._provenance_exported = False
         self._set_state("Recipient identity verification")
         self.watermark_details_label.setText("Session Watermark: Generating & embedding...")
         self.provenance_label.setText("Decryption Provenance: Pending ML-DSA-65 signature")
@@ -511,9 +538,20 @@ class ImportPackageScreen(QWidget):
                 saved_path=saved,
                 decrypted_at=self._decrypted_result.verified_at,
             )
+            self._pdf_saved = True
             self.clear_transient_plaintext()
             self.decryption_recorded.emit()
-            self._show_feedback(f"Verified watermarked PDF saved atomically to: {saved}")
+            if self._provenance_exported:
+                self._show_feedback(
+                    f"Verified watermarked PDF saved atomically to: {saved}. "
+                    "Both PDF and signed provenance JSON are saved."
+                )
+            else:
+                self._show_feedback(
+                    f"Verified watermarked PDF saved atomically to: {saved}. "
+                    "Next: Click 'Export Signed Provenance JSON...' so your administrator can upload it in Web Console → Audit Ledger."
+                )
+            self.refresh()
         except DestinationExistsError as exc:
             self._show_feedback(str(exc), is_error=True)
         except DesktopError as exc:
@@ -552,8 +590,15 @@ class ImportPackageScreen(QWidget):
                 target,
                 allow_overwrite=allow_overwrite,
             )
-            self._show_feedback(
-                f"Signed ML-DSA-65 provenance JSON exported to: {exported}"
+            self._provenance_exported = True
+            next_hint = (
+                "Next: Upload this receipt in Web Console → Audit Ledger → Import Provenance JSON."
+                if self._pdf_saved
+                else "Next: Click 'Save Watermarked PDF...' to save your PDF, then upload this receipt in Web Console → Audit Ledger."
             )
+            self._show_feedback(
+                f"Signed ML-DSA-65 provenance JSON exported to: {exported}. {next_hint}"
+            )
+            self.refresh()
         except DesktopError as exc:
             self._show_feedback(str(exc), is_error=True)

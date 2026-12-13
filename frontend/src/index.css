@@ -1,11 +1,30 @@
 @import "tailwindcss";
 
+/* Self-hosted offline fonts — zero external CDN dependency */
 @font-face {
-  font-family: "IBM Plex Sans";
-  src: url("/fonts/ibm-plex-sans-400_700-normal.woff2") format("woff2");
-  font-weight: 400 700;
+  font-family: "Newsreader";
+  src: url("/fonts/newsreader-latin-opsz-normal.woff2") format("woff2-variations");
+  font-weight: 200 800;
   font-style: normal;
   font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2192,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
 @font-face {
@@ -16,23 +35,70 @@
   font-display: swap;
 }
 
+@theme {
+  --color-canvas: #F7F6F2;
+  --color-surface: #FFFFFF;
+  --color-surface-secondary: #F0EFE9;
+  --color-ink: #202824;
+  --color-ink-secondary: #69736D;
+  --color-ink-muted: #929A94;
+  --color-accent: #347A6A;
+  --color-accent-hover: #286454;
+  --color-accent-subtle: #E8F1ED;
+  --color-border: #E5E5DE;
+  --color-success: #27845B;
+  --color-success-subtle: #EAF5EF;
+  --color-warning: #B7791F;
+  --color-warning-subtle: #FDF6E7;
+  --color-danger: #C34D4D;
+  --color-danger-subtle: #FCEAEA;
+  --color-info: #4779A8;
+  --color-info-subtle: #EDF3F9;
+
+  --font-headline: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 :root {
-  color-scheme: dark;
-  --veritas-bg: #060911;
-  --veritas-surface: #0b101b;
-  --veritas-surface-2: #101726;
-  --veritas-border: #1c2638;
-  --veritas-border-strong: #2b3b57;
-  --veritas-ink: #eef2f7;
-  --veritas-muted: #93a3ba;
-  --veritas-accent: #38bdf8;
-  --veritas-accent-dim: #0284c7;
-  --veritas-verified: #10b981;
-  --veritas-warning: #f59e0b;
-  --veritas-danger: #f43f5e;
+  color-scheme: light;
+  /* Light Editorial Palette */
+  --veritas-bg: #F7F6F2;
+  --veritas-surface: #FFFFFF;
+  --veritas-surface-2: #F0EFE9;
+  --veritas-hover: #F0EFE9;
+  --veritas-input-bg: #FFFFFF;
+
+  /* Borders */
+  --veritas-border: #E5E5DE;
+  --veritas-divider: #E5E5DE;
+  --veritas-focus: #347A6A;
+
+  /* Typography */
+  --veritas-ink: #202824;
+  --veritas-secondary: #69736D;
+  --veritas-muted: #929A94;
+  --veritas-inverse-accent: #FFFFFF;
+
+  /* Primary Accent — Pine Teal */
+  --veritas-accent: #347A6A;
+  --veritas-accent-hover: #286454;
+  --veritas-accent-subtle: #E8F1ED;
+
+  /* Semantic Status Colors */
+  --veritas-verified: #27845B;
+  --veritas-verified-subtle: #EAF5EF;
+  --veritas-warning: #B7791F;
+  --veritas-warning-subtle: #FDF6E7;
+  --veritas-danger: #C34D4D;
+  --veritas-danger-subtle: #FCEAEA;
+  --veritas-info: #4779A8;
+  --veritas-info-subtle: #EDF3F9;
+
   --veritas-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --scrollbar-track: #070b14;
-  --scrollbar-thumb: #26344b;
+  --veritas-shadow-sm: 0 1px 2px rgba(32, 40, 36, 0.04);
+  --scrollbar-track: #F7F6F2;
+  --scrollbar-thumb: #D4D4CC;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
@@ -40,16 +106,15 @@ html,
 body {
   background-color: var(--veritas-bg);
   color: var(--veritas-ink);
-  font-family: "IBM Plex Sans", "Noto Sans", "Liberation Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  overflow-x: hidden;
+  font-family: var(--font-sans);
+  overflow-x: clip;
 }
 
 code,
 pre,
 kbd,
 .font-mono {
-  font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -57,51 +122,104 @@ kbd,
   font-variant-numeric: tabular-nums;
 }
 
-/* Calibrated instrument panels */
+/* Primary elevated surfaces & nested wells */
 .veritas-panel {
   background-color: var(--veritas-surface);
   border: 1px solid var(--veritas-border);
-  border-radius: 0.625rem;
+  border-radius: 0.5rem;
+  box-shadow: var(--veritas-shadow-sm);
 }
 
 .veritas-subpanel {
   background-color: var(--veritas-surface-2);
   border: 1px solid var(--veritas-border);
-  border-radius: 0.5rem;
+  border-radius: 0.375rem;
 }
 
-/* Tactile Lock & Verify micro-interactions for primary targets */
+.veritas-surface-border {
+  border-color: var(--veritas-border);
+}
+
+/* Reusable Button & Input Language */
+.vt-btn-primary {
+  background-color: var(--veritas-accent);
+  border: 1px solid var(--veritas-accent);
+  border-radius: 0.375rem;
+  color: var(--veritas-inverse-accent);
+  font-weight: 500;
+  transition:
+    background-color 150ms var(--veritas-ease),
+    border-color 150ms var(--veritas-ease),
+    opacity 150ms var(--veritas-ease);
+}
+
+.vt-btn-primary:hover:not(:disabled) {
+  background-color: var(--veritas-accent-hover);
+  border-color: var(--veritas-accent-hover);
+}
+
+.vt-btn-secondary {
+  background-color: var(--veritas-surface);
+  border: 1px solid var(--veritas-border);
+  border-radius: 0.375rem;
+  color: var(--veritas-ink);
+  font-weight: 500;
+  transition:
+    background-color 150ms var(--veritas-ease),
+    border-color 150ms var(--veritas-ease),
+    color 150ms var(--veritas-ease);
+}
+
+.vt-btn-secondary:hover:not(:disabled) {
+  background-color: var(--veritas-surface-2);
+}
+
+.vt-btn-danger {
+  background-color: var(--veritas-danger-subtle);
+  border: 1px solid color-mix(in srgb, var(--veritas-danger) 30%, transparent);
+  border-radius: 0.375rem;
+  color: var(--veritas-danger);
+  font-weight: 500;
+  transition: background-color 150ms var(--veritas-ease);
+}
+
+.vt-btn-danger:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--veritas-danger) 16%, transparent);
+}
+
+.vt-input {
+  background-color: var(--veritas-input-bg);
+  border: 1px solid var(--veritas-border);
+  border-radius: 0.375rem;
+  color: var(--veritas-ink);
+  transition: border-color 150ms var(--veritas-ease);
+}
+
+.vt-input::placeholder {
+  color: var(--veritas-muted);
+}
+
+.vt-input:focus {
+  outline: none;
+  border-color: var(--veritas-focus);
+}
+
+/* Tactile micro-interactions */
 .vt-nav-item {
   position: relative;
   transition:
-    background-color 180ms var(--veritas-ease),
-    border-color 180ms var(--veritas-ease),
-    color 180ms var(--veritas-ease),
-    transform 180ms var(--veritas-ease);
-}
-
-.vt-nav-item:hover {
-  transform: translateX(3px);
+    background-color 150ms var(--veritas-ease),
+    border-color 150ms var(--veritas-ease),
+    color 150ms var(--veritas-ease);
 }
 
 .vt-action-btn {
   transition:
-    background-color 170ms var(--veritas-ease),
-    border-color 170ms var(--veritas-ease),
-    color 170ms var(--veritas-ease),
-    transform 170ms var(--veritas-ease),
-    box-shadow 170ms var(--veritas-ease);
+    background-color 150ms var(--veritas-ease),
+    border-color 150ms var(--veritas-ease),
+    color 150ms var(--veritas-ease);
 }
 
-.vt-action-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.vt-action-btn:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-/* Subtle telemetry heartbeat dot when connected */
 @keyframes vt-pulse-ring {
   0%,
   100% {
@@ -109,8 +227,8 @@ kbd,
     transform: scale(1);
   }
   50% {
-    opacity: 0.45;
-    transform: scale(0.84);
+    opacity: 0.5;
+    transform: scale(0.86);
   }
 }
 
@@ -120,7 +238,7 @@ kbd,
 
 /* High-contrast accessible focus indicator */
 :where(a[href], button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--veritas-accent);
+  outline: 2px solid var(--veritas-focus);
   outline-offset: 2px;
 }
 
@@ -132,10 +250,10 @@ kbd,
   z-index: 60;
   padding: 0.55rem 0.95rem;
   border-radius: 0.375rem;
-  background-color: var(--veritas-accent-dim);
-  color: #ffffff;
+  background-color: var(--veritas-accent);
+  color: var(--veritas-inverse-accent);
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .skip-link:focus {
@@ -149,7 +267,7 @@ dialog.mobile-nav-dialog {
   border: 0;
   max-width: none;
   max-height: none;
-  width: min(18rem, 85vw);
+  width: min(16.5rem, 85vw);
   height: 100dvh;
   background-color: var(--veritas-surface);
   color: var(--veritas-ink);
@@ -157,28 +275,28 @@ dialog.mobile-nav-dialog {
 
 dialog.mobile-nav-dialog::backdrop,
 dialog.veritas-modal::backdrop {
-  background-color: rgb(3 6 14 / 0.8);
+  background-color: rgba(32, 40, 36, 0.32);
   backdrop-filter: blur(2px);
 }
 
 dialog.veritas-modal {
   margin: auto;
   padding: 0;
-  border: 1px solid var(--veritas-border-strong);
-  border-radius: 0.75rem;
+  border: 1px solid var(--veritas-border);
+  border-radius: 0.5rem;
   width: min(32rem, calc(100vw - 2rem));
   background-color: var(--veritas-surface);
   color: var(--veritas-ink);
+  box-shadow: 0 20px 40px -12px rgba(32, 40, 36, 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .vt-nav-item,
-  .vt-action-btn {
+  .vt-action-btn,
+  .vt-btn-primary,
+  .vt-btn-secondary,
+  .vt-btn-danger {
     transition: none;
-  }
-  .vt-nav-item:hover,
-  .vt-action-btn:hover:not(:disabled) {
-    transform: none;
   }
   .vt-live-dot {
     animation: none;

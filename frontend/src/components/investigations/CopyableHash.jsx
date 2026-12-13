@@ -8,7 +8,7 @@ export function CopyableHash({ value, label = "identifier", emptyText = "—", c
   const [copied, setCopied] = useState(false);
 
   if (!value) {
-    return <span className={`font-mono text-xs text-slate-500 ${className}`}>{emptyText}</span>;
+    return <span className={`font-mono text-xs text-[#929A94] ${className}`}>{emptyText}</span>;
   }
 
   const handleCopy = async () => {
@@ -22,20 +22,20 @@ export function CopyableHash({ value, label = "identifier", emptyText = "—", c
   };
 
   return (
-    <div className={`flex flex-wrap items-center gap-2 min-w-0 ${className}`}>
-      <code className="min-w-0 break-all rounded bg-slate-950/90 px-2 py-1 font-mono text-xs text-slate-200 border border-slate-800">
+    <div className={`flex min-w-0 flex-wrap items-center gap-2 ${className}`}>
+      <code className="min-w-0 break-all rounded border border-[#E5E5DE] bg-[#F7F6F2] px-2 py-1 font-mono text-xs text-[#202824]">
         {value}
       </code>
       <button
         type="button"
         onClick={handleCopy}
         aria-label={`Copy ${label}`}
-        className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-sky-500/40 hover:text-sky-300"
+        className="vt-btn-secondary inline-flex shrink-0 items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#69736D] hover:border-[#347A6A]/40 hover:text-[#347A6A]"
       >
         {copied ? (
           <>
-            <Check aria-hidden="true" className="h-3 w-3 text-emerald-400" />
-            <span className="text-emerald-300">Copied</span>
+            <Check aria-hidden="true" className="h-3 w-3 text-[#27845B]" />
+            <span className="text-[#27845B]">Copied</span>
           </>
         ) : (
           <>

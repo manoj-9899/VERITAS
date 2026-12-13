@@ -558,3 +558,66 @@ def test_document_listing_details_distributions_and_missing_errors(
         assert missing_pkg.json()["error"]["code"] == "DISTRIBUTION_NOT_FOUND"
     finally:
         engine.dispose()
+
+
+def test_package_download_filename_uses_doc_slug_recipient_code_and_short_id(
+    tmp_path: Path,
+) -> None:
+    app, engine, _, _ = _build_test_context(tmp_path)
+    try:
+        alice, _, _ = _register_recipient(app, "ALICE-01", "Alice", "alice-fn@v.local")
+        bob, _, _ = _register_recipient(app, "BOB-02", "Bob", "bob-fn@v.local")
+
+        up = _request(
+            app,
+            "POST",
+            "/api/documents",
+            files={"file": ("board_deck.pdf", b"%PDF-1.7\nFilename test", "application/pdf")},
+            data={
+                "title": "Board Security Briefing: Q4 / Draft!",
+                "recipient_ids": [alice["id"], bob["id"]],
+            },
+        )
+        assert up.status_code == 201
+        doc_id = up.json()["id"]
+        short_id = doc_id.split("-")[0]
+
+        alice_pkg = _request(
+            app, "GET", f"/api/documents/{doc_id}/distributions/{alice['id']}/package"
+        )
+        assert alice_pkg.status_code == 200
+        assert (
+            alice_pkg.headers.get("content-disposition")
+            == f'attachment; filename="board-security-briefing-q4-draft-ALICE-01-{short_id}.zip"'
+        )
+
+        bob_pkg = _request(
+            app, "GET", f"/api/documents/{doc_id}/distributions/{bob['id']}/package"
+        )
+        assert bob_pkg.status_code == 200
+        assert (
+            bob_pkg.headers.get("content-disposition")
+            == f'attachment; filename="board-security-briefing-q4-draft-BOB-02-{short_id}.zip"'
+        )
+
+        # Symbol-only title falls back safely to original PDF stem
+        sym_up = _request(
+            app,
+            "POST",
+            "/api/documents",
+            files={"file": ("audit_schedule.pdf", b"%PDF-1.7\nSymbol title", "application/pdf")},
+            data={"title": "!!!", "recipient_ids": [alice["id"]]},
+        )
+        assert sym_up.status_code == 201
+        sym_id = sym_up.json()["id"]
+        sym_short = sym_id.split("-")[0]
+        sym_pkg = _request(
+            app, "GET", f"/api/documents/{sym_id}/distributions/{alice['id']}/package"
+        )
+        assert sym_pkg.status_code == 200
+        assert (
+            sym_pkg.headers.get("content-disposition")
+            == f'attachment; filename="audit-schedule-ALICE-01-{sym_short}.zip"'
+        )
+    finally:
+        engine.dispose()

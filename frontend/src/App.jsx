@@ -15,7 +15,7 @@ import { InvestigatorOverviewPage } from "./pages/investigations/InvestigatorOve
 import { NewInvestigationPage } from "./pages/investigations/NewInvestigationPage.jsx";
 
 const ROUTE_TITLES = {
-  "/": "Overview",
+  "/": "Security Overview",
   "/documents": "Documents",
   "/recipients": "Recipients",
   "/distribution": "Distribution",
@@ -45,7 +45,7 @@ export default function App() {
   } = useSystemHealth();
 
   useEffect(() => {
-    document.title = `${pageTitle} | VERITAS Security Console`;
+    document.title = `${pageTitle} | VERITAS`;
   }, [pageTitle]);
 
   return (
@@ -53,6 +53,7 @@ export default function App() {
       pageTitle={pageTitle}
       connectionState={connectionState}
       healthData={healthData}
+      lastCheckedAt={lastCheckedAt}
       onRefreshHealth={refresh}
     >
       <Routes>
@@ -62,9 +63,6 @@ export default function App() {
             <OverviewPage
               connectionState={connectionState}
               healthData={healthData}
-              infoData={infoData}
-              error={error}
-              lastCheckedAt={lastCheckedAt}
             />
           }
         />
@@ -85,6 +83,9 @@ export default function App() {
             <SettingsPage
               connectionState={connectionState}
               healthData={healthData}
+              infoData={infoData}
+              error={error}
+              lastCheckedAt={lastCheckedAt}
             />
           }
         />

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -50,7 +51,8 @@ class DecryptedDocumentsScreen(QWidget):
 
         subtitle = QLabel(
             "Local log of verified, watermarked decryptions and ML-DSA-65 signed provenance receipts. "
-            "Export receipts below to submit via POST /api/provenance and anchor onto the 4-validator ledger."
+            "Export receipts below and upload them in Web Console → Audit Ledger (or via POST /api/provenance) "
+            "to anchor onto the 4-validator ledger."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
@@ -111,9 +113,18 @@ class DecryptedDocumentsScreen(QWidget):
             row_layout.setContentsMargins(12, 10, 12, 10)
             row_layout.setSpacing(4)
 
+            header_line = QHBoxLayout()
             heading = QLabel(f"{entry.title}  ({entry.original_filename})")
             heading.setObjectName("SectionTitle")
-            row_layout.addWidget(heading)
+            header_line.addWidget(heading, stretch=1)
+
+            copy_wm_btn = QPushButton("Copy Watermark ID")
+            copy_wm_btn.setObjectName("SecondaryButton")
+            copy_wm_btn.clicked.connect(
+                lambda _checked=False, wm=entry.watermark_id, btn=copy_wm_btn: self._copy_watermark_id(wm, btn)
+            )
+            header_line.addWidget(copy_wm_btn)
+            row_layout.addLayout(header_line)
 
             details = QLabel(
                 f"Document ID: {entry.document_id}  |  Recipient ID: {entry.recipient_id}\n"
@@ -139,7 +150,7 @@ class DecryptedDocumentsScreen(QWidget):
             outbox_items = self.outbox_store.list_items()
         except DesktopError as exc:
             err_lbl = QLabel(f"Outbox validation warning: {exc}")
-            err_lbl.setStyleSheet("color: #fda4af; font-size: 12px;")
+            err_lbl.setStyleSheet("color: #C34D4D; font-size: 12px;")
             err_lbl.setWordWrap(True)
             self.outbox_layout.addWidget(err_lbl)
             return
@@ -214,6 +225,10 @@ class DecryptedDocumentsScreen(QWidget):
             )
         except DesktopError as exc:
             QMessageBox.warning(self, "Export Failed", str(exc))
+
+    def _copy_watermark_id(self, watermark_id: str, button: QPushButton) -> None:
+        QApplication.clipboard().setText(watermark_id)
+        button.setText("Copied!")
 
     def _handle_clear(self) -> None:
         self.history_store.clear()

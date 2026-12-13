@@ -1,28 +1,13 @@
-const TONE_MAP = {
-  sky: {
-    bar: "border-t-sky-500/60",
-    iconBox: "border-sky-500/25 bg-sky-500/10 text-sky-400",
-  },
-  emerald: {
-    bar: "border-t-emerald-500/60",
-    iconBox: "border-emerald-500/25 bg-emerald-500/10 text-emerald-400",
-  },
-  amber: {
-    bar: "border-t-amber-500/60",
-    iconBox: "border-amber-500/25 bg-amber-500/10 text-amber-400",
-  },
-  rose: {
-    bar: "border-t-rose-500/60",
-    iconBox: "border-rose-500/25 bg-rose-500/10 text-rose-400",
-  },
-  neutral: {
-    bar: "border-t-[#2b3b57]",
-    iconBox: "border-[#26344b] bg-[#101726] text-slate-300",
-  },
+const DOT_MAP = {
+  sky: "bg-[#347A6A]",
+  emerald: "bg-[#27845B]",
+  amber: "bg-[#B7791F]",
+  rose: "bg-[#C34D4D]",
+  neutral: "bg-[#929A94]",
 };
 
 /**
- * Calibrated instrument telemetry metric card with tabular numeric readout.
+ * Compact Light Editorial metric card with clear label, tabular numeral readout, and factual note.
  */
 export function StatCard({
   title,
@@ -31,32 +16,37 @@ export function StatCard({
   milestone,
   icon: Icon,
   tone = "sky",
+  showDot = false,
 }) {
-  const palette = TONE_MAP[tone] || TONE_MAP.sky;
+  const dotClass = DOT_MAP[tone] || DOT_MAP.sky;
 
   return (
-    <article
-      className={`veritas-panel veritas-surface-border border-t-2 p-4 sm:p-5 transition-colors hover:border-[#2b3b57] ${palette.bar}`}
-    >
+    <article className="veritas-panel veritas-surface-border flex flex-col justify-between p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#93a3ba]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#69736D]">
             {title}
           </p>
-          <p className="mt-2 truncate font-mono text-2xl font-semibold tracking-tight text-[#eef2f7] tabular-nums">
+          <p className="mt-3 truncate text-2xl font-semibold tracking-[-0.02em] text-[#202824] tabular-nums">
             {value}
           </p>
         </div>
         {Icon && (
-          <div className={`shrink-0 rounded-lg border p-2.5 ${palette.iconBox}`}>
-            <Icon aria-hidden="true" className="h-4.5 w-4.5" />
+          <div className="shrink-0 rounded-md border border-[#E5E5DE] bg-[#F7F6F2] p-2 text-[#347A6A]">
+            <Icon aria-hidden="true" className="h-4 w-4" />
           </div>
         )}
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#1c2638] pt-3 text-xs">
-        <span className="text-[#93a3ba]">{note}</span>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-[#929A94]">
+          {showDot && (
+            <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+          )}
+          <span>{note}</span>
+        </span>
         {milestone && (
-          <span className="rounded border border-[#26344b] bg-[#101726] px-2 py-0.5 font-mono text-[11px] text-slate-300">
+          <span className="rounded border border-[#E5E5DE] bg-[#F7F6F2] px-2 py-0.5 font-mono text-[11px] text-[#69736D]">
             {milestone}
           </span>
         )}

@@ -24,17 +24,18 @@ class SettingsScreen(QWidget):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Local Linux storage configuration and vault cryptographic parameters."
+            "Read-only view of where your vault lives on this machine and how your keys are protected."
         )
         subtitle.setObjectName("MutedText")
+        subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
         storage_card, storage_layout = create_card(
-            "Per-User Linux Vault Storage",
+            "Local Storage Location",
             "Private key vaults are stored outside the repository with owner-only permissions (0700 dir / 0600 file).",
         )
         self.dir_label = QLabel(
-            f"Data Directory: {self.vault_manager.config.resolved_data_dir}"
+            f"Storage Folder: {self.vault_manager.config.resolved_data_dir}"
         )
         self.dir_label.setObjectName("MonoValue")
         self.dir_label.setWordWrap(True)
@@ -47,19 +48,34 @@ class SettingsScreen(QWidget):
         layout.addWidget(storage_card)
 
         kdf_card, kdf_layout = create_card(
-            "Vault Encryption & Key Derivation",
-            "Versioned parameters used to seal local private keys.",
+            "Cryptographic Protection",
+            "Versioned encryption and key derivation parameters protecting local private keys.",
         )
         p = self.vault_manager.argon2_params
         for line in (
-            f"Vault Format Version: {VAULT_FORMAT_VERSION}",
-            f"KDF: Argon2id (v{p.version}, time_cost={p.time_cost}, memory_cost={p.memory_cost} KiB, parallelism={p.parallelism}, hash_len={p.hash_len} B) + HKDF-SHA256",
-            "Vault AEAD Cipher: AES-256-GCM (random 96-bit nonce, canonical metadata AAD)",
-            "Memory Caveat: Locking clears Python references and calls gc.collect(), though Python immutable bytes cannot be deterministically zeroed in RAM.",
+            f"Vault Format: {VAULT_FORMAT_VERSION}",
+            f"Key Protection: Argon2id (v{p.version}, time={p.time_cost}, mem={p.memory_cost} KiB, parallel={p.parallelism}, hash={p.hash_len} B) + HKDF-SHA256",
+            "Vault Encryption: AES-256-GCM (random 96-bit nonce, canonical metadata AAD)",
+            "Memory Boundary: Locking clears Python references and calls gc.collect(), though immutable Python bytes cannot be deterministically zeroed in RAM.",
         ):
             lbl = QLabel(line)
             lbl.setObjectName("MutedText")
             lbl.setWordWrap(True)
             kdf_layout.addWidget(lbl)
         layout.addWidget(kdf_card)
+
+        guarantees_card, guarantees_layout = create_card(
+            "Local Security Guarantees",
+            "Cryptographic isolation enforced across every desktop screen.",
+        )
+        for line in (
+            "• ML-KEM-768 and ML-DSA-65 private keys are sealed under Argon2id + AES-256-GCM (0600 permissions) and never leave this machine.",
+            "• Unwatermarked plaintext PDFs are never saved to disk; watermark extraction verification must pass before saving is enabled.",
+            "• Locking the vault clears in-memory decryption keys and any held transient plaintext PDF bytes.",
+        ):
+            lbl = QLabel(line)
+            lbl.setObjectName("MutedText")
+            lbl.setWordWrap(True)
+            guarantees_layout.addWidget(lbl)
+        layout.addWidget(guarantees_card)
         layout.addStretch()

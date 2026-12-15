@@ -78,3 +78,43 @@ class FingerprintRow(QFrame):
             clipboard = QApplication.clipboard()
             if clipboard is not None:
                 clipboard.setText(self._full_value)
+
+
+class CollapsibleSection(QWidget):
+    """Quiet expandable disclosure keeping dense technical details one click away."""
+
+    def __init__(
+        self,
+        title: str,
+        *,
+        expanded: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._title = title
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 2, 0, 0)
+        outer.setSpacing(6)
+
+        self.toggle_btn = QPushButton()
+        self.toggle_btn.setObjectName("DisclosureButton")
+        self.toggle_btn.setCheckable(True)
+        self.toggle_btn.setChecked(expanded)
+        self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_btn.toggled.connect(self._on_toggled)
+        outer.addWidget(self.toggle_btn)
+
+        self.content_frame = QFrame()
+        self.content_frame.setObjectName("SubCard")
+        self.content_layout = QVBoxLayout(self.content_frame)
+        self.content_layout.setContentsMargins(12, 10, 12, 10)
+        self.content_layout.setSpacing(8)
+        outer.addWidget(self.content_frame)
+
+        self._on_toggled(expanded)
+
+    def _on_toggled(self, checked: bool) -> None:
+        arrow = "▾" if checked else "▸"
+        self.toggle_btn.setText(f"{arrow}  {self._title}")
+        self.content_frame.setVisible(checked)

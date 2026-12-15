@@ -27,7 +27,7 @@ from desktop.app.exceptions import DesktopError, DestinationExistsError
 from desktop.app.history import DecryptionHistoryStore
 from desktop.app.package_importer import ParsedVeritasPackage, inspect_and_load_package
 from desktop.app.provenance_outbox import ProvenanceOutboxStore
-from desktop.app.ui.widgets import create_card
+from desktop.app.ui.widgets import CollapsibleSection, create_card
 from desktop.app.vault import KeyVaultManager
 
 
@@ -147,34 +147,41 @@ class ImportPackageScreen(QWidget):
         pkg_layout.addWidget(self.state_label)
         layout.addWidget(pkg_card)
 
-        # 2. Metadata & watermark verification card
+        # 2. Package Summary & collapsible technical verification details (hidden until ZIP picked)
         self.meta_card, meta_layout = create_card(
-            "2. Package Metadata & Watermark Verification",
-            "Unwatermarked plaintext is never saved. Output is unlocked only after watermark extraction verification.",
+            "2. Package Details & Verification",
+            "Only verified, watermarked documents can be saved.",
         )
+        self.summary_status_label = QLabel("No package loaded.")
+        self.summary_status_label.setObjectName("MonoValue")
+        self.summary_status_label.setWordWrap(True)
+        meta_layout.addWidget(self.summary_status_label)
+
+        self.tech_details_section = CollapsibleSection("Show Technical Verification Details")
         self.meta_details_label = QLabel("No package loaded.")
         self.meta_details_label.setObjectName("MonoValue")
         self.meta_details_label.setWordWrap(True)
-        meta_layout.addWidget(self.meta_details_label)
+        self.tech_details_section.content_layout.addWidget(self.meta_details_label)
 
         self.watermark_details_label = QLabel(
             "Session Watermark: Pending decryption & embedding"
         )
         self.watermark_details_label.setObjectName("MonoValue")
         self.watermark_details_label.setWordWrap(True)
-        meta_layout.addWidget(self.watermark_details_label)
+        self.tech_details_section.content_layout.addWidget(self.watermark_details_label)
 
         self.integrity_label = QLabel("Verification Result: Pending")
         self.integrity_label.setObjectName("MutedText")
         self.integrity_label.setWordWrap(True)
-        meta_layout.addWidget(self.integrity_label)
+        self.tech_details_section.content_layout.addWidget(self.integrity_label)
 
         self.provenance_label = QLabel(
             "Decryption Provenance: Pending ML-DSA-65 signature"
         )
         self.provenance_label.setObjectName("MonoValue")
         self.provenance_label.setWordWrap(True)
-        meta_layout.addWidget(self.provenance_label)
+        self.tech_details_section.content_layout.addWidget(self.provenance_label)
+        meta_layout.addWidget(self.tech_details_section)
         layout.addWidget(self.meta_card)
 
         # 3. Inline Vault Unlock / Binding prompt
@@ -281,6 +288,7 @@ class ImportPackageScreen(QWidget):
             parsed = inspect_and_load_package(zip_path)
         except DesktopError as exc:
             self._set_state("Decryption failed")
+            self.summary_status_label.setText("This ZIP package could not be validated.")
             self.meta_details_label.setText("Package validation failed.")
             self.watermark_details_label.setText("Session Watermark: Not generated")
             self.integrity_label.setText("Verification Result: Package validation failed")
@@ -290,6 +298,10 @@ class ImportPackageScreen(QWidget):
 
         self._parsed_package = parsed
         m = parsed.manifest
+        self.summary_status_label.setText(
+            f"Document: {m['title']} ({m['original_filename']})\n"
+            "Integrity verified. Unlock your vault (if locked) and click 'Decrypt & Watermark Document'."
+        )
         self.meta_details_label.setText(
             f"Document Title: {m['title']}\n"
             f"Original Filename: {m['original_filename']}\n"
@@ -378,6 +390,11 @@ class ImportPackageScreen(QWidget):
         self.decrypt_btn.setEnabled(can_decrypt)
         self.select_btn.setEnabled(not is_busy)
         self.cancel_btn.setVisible(is_busy)
+        self.meta_card.setVisible(
+            self._parsed_package is not None
+            or self._current_state == "Decryption failed"
+            or self._decrypted_result is not None
+        )
         self.save_pdf_btn.setEnabled(self._decrypted_result is not None and not is_busy)
         self.export_provenance_btn.setEnabled(
             self._last_provenance_event_id is not None and not is_busy
@@ -447,6 +464,10 @@ class ImportPackageScreen(QWidget):
         self._decrypted_result = result
         self._last_provenance_event_id = result.provenance_event_id
         self._set_state("Final watermarked document ready to save")
+        self.summary_status_label.setText(
+            f"Document: {result.title} — Decrypted, Watermarked ({result.watermark_status}) & Signed\n"
+            f"Session Watermark ID: {result.watermark_id_hex}"
+        )
         self.watermark_details_label.setText(
             f"Session Watermark ID: {result.watermark_id_hex}\n"
             f"Watermark Format Version: v{result.watermark_version}  |  "
@@ -475,6 +496,7 @@ class ImportPackageScreen(QWidget):
         self.clear_transient_plaintext()
         self._last_provenance_event_id = None
         self._set_state("Decryption failed")
+        self.summary_status_label.setText("Decryption failed. No unverified output was saved.")
         self.watermark_details_label.setText("Session Watermark: Failed / Discarded")
         self.integrity_label.setText(
             "Verification Result: FAILED (unwatermarked or unverified output discarded)"

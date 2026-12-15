@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from desktop.app.exceptions import DesktopError
-from desktop.app.ui.widgets import FingerprintRow, create_card
+from desktop.app.ui.widgets import CollapsibleSection, FingerprintRow, create_card
 from desktop.app.vault import KeyVaultManager, MIN_PASSPHRASE_LENGTH
 
 
@@ -87,8 +87,8 @@ class KeysScreen(QWidget):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Generate and manage your ML-KEM-768 and ML-DSA-65 identity inside an "
-            "Argon2id + AES-256-GCM encrypted vault. Private keys are never displayed or exported."
+            "Create your personal key vault, export your public identity file for your administrator, "
+            "and link your account ID. Private keys never leave this device."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
@@ -139,46 +139,43 @@ class KeysScreen(QWidget):
         unlock_layout.addLayout(unlock_row)
         layout.addWidget(self.unlock_card)
 
-        # 3. Identity & Fingerprint card
+        # 3. Identity & Export card (fingerprints tucked under collapsible disclosure)
         self.identity_card, id_layout = create_card(
-            "Step 1: Public Identity & Fingerprints",
-            "Export veritas_public_identity.json and upload it in Web Console → Recipients (private keys stay in this vault).",
+            "Step 1: Export Public Identity",
+            "Save your public identity file and upload it in the Web Console so your administrator can authorize you.",
         )
-        self.meta_label = QLabel()
-        self.meta_label.setObjectName("MonoValue")
-        self.meta_label.setWordWrap(True)
-        id_layout.addWidget(self.meta_label)
-
         self.reg_status_label = QLabel()
         self.reg_status_label.setObjectName("MutedText")
+        self.reg_status_label.setWordWrap(True)
         id_layout.addWidget(self.reg_status_label)
-
-        self.kem_fp_row = FingerprintRow("ML-KEM-768 Public Key SHA-256 Fingerprint")
-        self.dsa_fp_row = FingerprintRow("ML-DSA-65 Public Key SHA-256 Fingerprint")
-        id_layout.addWidget(self.kem_fp_row)
-        id_layout.addWidget(self.dsa_fp_row)
 
         actions_row = QHBoxLayout()
         self.export_btn = QPushButton("Export Public Identity JSON")
         self.export_btn.setObjectName("PrimaryButton")
         self.export_btn.clicked.connect(self._handle_export_public_identity)
         actions_row.addWidget(self.export_btn)
-
-        self.reset_btn = QPushButton("Protected Reset Identity...")
-        self.reset_btn.setObjectName("DangerButton")
-        self.reset_btn.clicked.connect(self._handle_protected_reset)
-        actions_row.addWidget(self.reset_btn)
         actions_row.addStretch()
         id_layout.addLayout(actions_row)
+
+        self.fp_details_section = CollapsibleSection("Show Public Key Fingerprints")
+        self.meta_label = QLabel()
+        self.meta_label.setObjectName("MonoValue")
+        self.meta_label.setWordWrap(True)
+        self.fp_details_section.content_layout.addWidget(self.meta_label)
+
+        self.kem_fp_row = FingerprintRow("ML-KEM-768 Public Key SHA-256 Fingerprint")
+        self.dsa_fp_row = FingerprintRow("ML-DSA-65 Public Key SHA-256 Fingerprint")
+        self.fp_details_section.content_layout.addWidget(self.kem_fp_row)
+        self.fp_details_section.content_layout.addWidget(self.dsa_fp_row)
+        id_layout.addWidget(self.fp_details_section)
         layout.addWidget(self.identity_card)
 
         # 4. Backend Recipient UUID binding card
         self.binding_card, bind_layout = create_card(
-            "Step 2: Bind Registered Backend Recipient UUID",
-            "After registering your exported JSON in Web Console → Recipients, copy your assigned Recipient UUID "
-            "and paste it below while the vault is unlocked.",
+            "Step 2: Link Your Account (Recipient UUID)",
+            "Paste the Recipient UUID given by your administrator while your vault is unlocked.",
         )
-        self.bound_id_label = QLabel("Bound Recipient UUID: Not bound yet")
+        self.bound_id_label = QLabel("Linked Account UUID: Not linked yet")
         self.bound_id_label.setObjectName("MonoValue")
         self.bound_id_label.setWordWrap(True)
         bind_layout.addWidget(self.bound_id_label)
@@ -186,7 +183,7 @@ class KeysScreen(QWidget):
         bind_row = QHBoxLayout()
         self.recipient_id_input = QLineEdit()
         self.recipient_id_input.setPlaceholderText(
-            "Paste verified backend Recipient UUID (e.g. b7c0c376-6f73-4f8e-9a4e-690cb6ec2925)"
+            "Paste Recipient UUID from Web Console (e.g. b7c0c376-...)"
         )
         bind_row.addWidget(self.recipient_id_input, stretch=1)
 
@@ -196,6 +193,24 @@ class KeysScreen(QWidget):
         bind_row.addWidget(self.bind_btn)
         bind_layout.addLayout(bind_row)
         layout.addWidget(self.binding_card)
+
+        # 5. Subtle collapsible reset control separated from primary actions
+        self.reset_section = CollapsibleSection("Account Recovery & Reset")
+        reset_hint = QLabel(
+            "Only reset if you need to replace your keys. Previously encrypted packages cannot be opened with a new key."
+        )
+        reset_hint.setObjectName("MutedText")
+        reset_hint.setWordWrap(True)
+        self.reset_section.content_layout.addWidget(reset_hint)
+
+        reset_row = QHBoxLayout()
+        self.reset_btn = QPushButton("Protected Reset Identity...")
+        self.reset_btn.setObjectName("DangerButton")
+        self.reset_btn.clicked.connect(self._handle_protected_reset)
+        reset_row.addWidget(self.reset_btn)
+        reset_row.addStretch()
+        self.reset_section.content_layout.addLayout(reset_row)
+        layout.addWidget(self.reset_section)
 
         # Feedback banner
         self.feedback_frame = QFrame()
@@ -226,6 +241,7 @@ class KeysScreen(QWidget):
         self.unlock_card.setVisible(exists and not unlocked)
         self.identity_card.setVisible(exists)
         self.binding_card.setVisible(exists)
+        self.reset_section.setVisible(exists)
 
         self.unlock_pass_input.setVisible(exists and not unlocked)
         self.unlock_btn.setVisible(exists and not unlocked)
@@ -245,14 +261,14 @@ class KeysScreen(QWidget):
                 f"Vault: {'UNLOCKED' if unlocked else 'LOCKED'}"
             )
             self.bound_id_label.setText(
-                f"Bound Recipient UUID: {bound_id}"
+                f"Linked Account UUID: {bound_id}"
                 if bound_id
-                else "Bound Recipient UUID: Not bound yet (unlock vault to bind)"
+                else "Linked Account UUID: Not linked yet (unlock vault to bind)"
             )
             self.reg_status_label.setText(
-                "Registration Status: Bound to Recipient UUID & Ready for Package Decryption."
+                "Status: Account linked and ready to decrypt packages."
                 if bound_id
-                else "Registration Status: Export public JSON above → register in Web Console → Recipients → paste your UUID below."
+                else "Status: Export your public file, send it to your administrator, then paste your UUID below."
             )
             self.kem_fp_row.set_fingerprint(meta.kem_key_fingerprint)
             self.dsa_fp_row.set_fingerprint(meta.dsa_key_fingerprint)

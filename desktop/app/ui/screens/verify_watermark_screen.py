@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from desktop.app.ui.widgets import create_card
+from desktop.app.ui.widgets import CollapsibleSection, create_card
 from watermark_engine import WatermarkError, WatermarkExtractionResult, extract_watermark
 
 _STATUS_HEADINGS = {
@@ -70,17 +71,15 @@ class VerifyWatermarkScreen(QWidget):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Select a watermarked PDF to extract its forensic session watermark identifier "
-            "and reliability metrics. Extraction recovers a session ID only — it is not "
-            "cryptographic proof of recipient identity."
+            "Pick a PDF to check whether it contains an invisible VERITAS watermark ID."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
         picker_card, picker_layout = create_card(
-            "1. Select PDF Document to Inspect",
-            "Optionally supply an HMAC authentication key if the PDF uses keyed watermark authentication.",
+            "1. Select PDF to Check",
+            "Choose any decrypted or suspected PDF file on your device.",
         )
         file_row = QHBoxLayout()
         self.pdf_path_label = QLabel("No PDF selected")
@@ -92,41 +91,48 @@ class VerifyWatermarkScreen(QWidget):
         self.browse_btn.setObjectName("SecondaryButton")
         self.browse_btn.clicked.connect(self._handle_select_pdf)
         file_row.addWidget(self.browse_btn)
-        picker_layout.addLayout(file_row)
 
-        key_row = QHBoxLayout()
-        self.auth_key_input = QLineEdit()
-        self.auth_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.auth_key_input.setPlaceholderText(
-            "Optional HMAC key (leave blank for unkeyed session watermarks)"
-        )
-        key_row.addWidget(self.auth_key_input, stretch=1)
-
-        self.extract_btn = QPushButton("Extract && Verify Watermark")
+        self.extract_btn = QPushButton("Verify Watermark")
         self.extract_btn.setObjectName("PrimaryButton")
         self.extract_btn.setEnabled(False)
         self.extract_btn.clicked.connect(self._handle_extract)
-        key_row.addWidget(self.extract_btn)
-        picker_layout.addLayout(key_row)
+        file_row.addWidget(self.extract_btn)
+        picker_layout.addLayout(file_row)
+
+        self.use_hmac_toggle = QCheckBox("Use custom HMAC authentication key (advanced)")
+        self.use_hmac_toggle.toggled.connect(self._on_hmac_toggled)
+        picker_layout.addWidget(self.use_hmac_toggle)
+
+        self.auth_key_input = QLineEdit()
+        self.auth_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.auth_key_input.setPlaceholderText("Enter optional HMAC key")
+        self.auth_key_input.hide()
+        picker_layout.addWidget(self.auth_key_input)
         layout.addWidget(picker_card)
 
         result_card, result_layout = create_card(
-            "2. Extraction & Reliability Report",
-            "Distinguishes extracted, missing, corrupted, authentication-failed, and unsupported-version states.",
+            "2. Verification Result",
+            "Shows whether a valid session watermark was recovered from the PDF.",
         )
         self.status_label = QLabel("Status: Waiting for PDF selection")
         self.status_label.setObjectName("SectionTitle")
         result_layout.addWidget(self.status_label)
 
+        self.summary_label = QLabel("Select a PDF and click Verify Watermark.")
+        self.summary_label.setObjectName("MonoValue")
+        self.summary_label.setWordWrap(True)
+        result_layout.addWidget(self.summary_label)
+
+        self.metrics_section = CollapsibleSection("Show Extraction Metrics")
         self.details_label = QLabel("No extraction executed yet.")
         self.details_label.setObjectName("MonoValue")
         self.details_label.setWordWrap(True)
-        result_layout.addWidget(self.details_label)
+        self.metrics_section.content_layout.addWidget(self.details_label)
+        result_layout.addWidget(self.metrics_section)
 
         notice = QLabel(
-            "Attribution Note: Extracting a valid watermark ID indicates which session produced the "
-            "document, not proof of recipient identity. Full attribution requires an ML-DSA-65-signed "
-            "provenance record verified on the audit ledger."
+            "Note: Finding a watermark ID identifies the session that created the copy. "
+            "Full identity proof still relies on the signed receipt on the ledger."
         )
         notice.setObjectName("MutedText")
         notice.setWordWrap(True)
@@ -144,6 +150,11 @@ class VerifyWatermarkScreen(QWidget):
         layout.addWidget(self.feedback_frame)
 
         layout.addStretch()
+
+    def _on_hmac_toggled(self, checked: bool) -> None:
+        self.auth_key_input.setVisible(checked)
+        if not checked:
+            self.auth_key_input.clear()
 
     def set_pdf_path(self, pdf_path: Path) -> None:
         self._selected_pdf = pdf_path
@@ -210,6 +221,11 @@ class VerifyWatermarkScreen(QWidget):
             f"v{result.payload_version}" if result.payload_version is not None else "Unknown"
         )
         wm_id_text = result.watermark_id_hex or "None"
+        self.summary_label.setText(
+            f"Watermark ID: {wm_id_text}"
+            if result.watermark_id_hex
+            else f"Result: {friendly}"
+        )
 
         self.details_label.setText(
             f"Extracted Watermark ID: {wm_id_text}\n"

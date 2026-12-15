@@ -180,6 +180,29 @@ QPushButton#DangerButton:hover {
     background-color: rgba(195, 77, 77, 0.16);
 }
 
+QPushButton#DisclosureButton {
+    text-align: left;
+    background-color: #F7F6F2;
+    border: 1px solid #E5E5DE;
+    border-radius: 6px;
+    color: #347A6A;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+}
+
+QPushButton#DisclosureButton:hover {
+    background-color: #E8F1ED;
+    border-color: rgba(52, 122, 106, 0.35);
+    color: #286454;
+}
+
+QCheckBox {
+    color: #69736D;
+    font-size: 12px;
+    spacing: 8px;
+}
+
 QLineEdit {
     background-color: #FFFFFF;
     border: 1px solid #E5E5DE;

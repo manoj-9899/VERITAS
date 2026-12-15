@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from desktop.app.exceptions import DesktopError
 from desktop.app.history import DecryptionHistoryStore
 from desktop.app.provenance_outbox import OutboxProvenanceItem, ProvenanceOutboxStore
-from desktop.app.ui.widgets import create_card
+from desktop.app.ui.widgets import CollapsibleSection, create_card
 
 
 class DecryptedDocumentsScreen(QWidget):
@@ -50,9 +50,8 @@ class DecryptedDocumentsScreen(QWidget):
         title_box.addWidget(title)
 
         subtitle = QLabel(
-            "Local log of verified, watermarked decryptions and ML-DSA-65 signed provenance receipts. "
-            "Export receipts below and upload them in Web Console → Audit Ledger (or via POST /api/provenance) "
-            "to anchor onto the 4-validator ledger."
+            "Your locally opened documents and signed receipts. Export a receipt below "
+            "to let your administrator record it on the ledger."
         )
         subtitle.setObjectName("MutedText")
         subtitle.setWordWrap(True)
@@ -71,14 +70,14 @@ class DecryptedDocumentsScreen(QWidget):
         layout.addLayout(header_row)
 
         self.list_card, self.list_layout = create_card(
-            "Completed Watermarked Decryption Records",
-            "Verified with AES-256-GCM authentication, SHA-256 integrity, and session watermark round-trip checks.",
+            "Opened & Watermarked Documents",
+            "Every saved PDF has been checked for integrity and stamped with a unique watermark ID.",
         )
         layout.addWidget(self.list_card)
 
         self.outbox_card, self.outbox_layout = create_card(
-            "Signed Decryption Provenance Outbox",
-            "Offline ML-DSA-65 signed provenance events stored with 0600 permissions for backend submission.",
+            "Signed Access Receipts (Outbox)",
+            "Offline receipts stored safely on disk so you can share them with your administrator.",
         )
         layout.addWidget(self.outbox_card)
         layout.addStretch()
@@ -126,15 +125,25 @@ class DecryptedDocumentsScreen(QWidget):
             header_line.addWidget(copy_wm_btn)
             row_layout.addLayout(header_line)
 
+            summary = QLabel(
+                f"Saved To: {entry.saved_path}\n"
+                f"Status: Verified & Watermarked ({entry.watermark_status})  ·  Watermark ID: {entry.watermark_id}"
+            )
+            summary.setObjectName("MutedText")
+            summary.setWordWrap(True)
+            row_layout.addWidget(summary)
+
+            tech_section = CollapsibleSection("Show Technical Hashes & IDs")
             details = QLabel(
                 f"Document ID: {entry.document_id}  |  Recipient ID: {entry.recipient_id}\n"
                 f"Session Watermark ID: {entry.watermark_id}  (v{entry.watermark_version} · {entry.watermark_status})\n"
                 f"Original SHA-256: {entry.original_sha256[:20]}...  |  Watermarked SHA-256: {entry.watermarked_sha256[:20]}...\n"
-                f"Saved To: {entry.saved_path}  |  Decrypted At: {entry.decrypted_at}"
+                f"Decrypted At: {entry.decrypted_at}"
             )
             details.setObjectName("MonoValue")
             details.setWordWrap(True)
-            row_layout.addWidget(details)
+            tech_section.content_layout.addWidget(details)
+            row_layout.addWidget(tech_section)
             self.list_layout.addWidget(row)
 
         self._refresh_outbox()
@@ -165,27 +174,41 @@ class DecryptedDocumentsScreen(QWidget):
         for out_item in outbox_items:
             row = QFrame()
             row.setObjectName("SubCard")
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(12, 10, 12, 10)
-            row_layout.setSpacing(10)
+            row_outer = QVBoxLayout(row)
+            row_outer.setContentsMargins(12, 10, 12, 10)
+            row_outer.setSpacing(6)
 
+            top_line = QHBoxLayout()
             ev = out_item.signed_record.event
-            info = QLabel(
-                f"Event ID: {ev.event_id}  |  Status: {out_item.sync_status}\n"
-                f"Document ID: {ev.document_id}  |  Watermark ID: {ev.watermark_id}\n"
-                f"Signing Key Fingerprint ({ev.signature_algorithm}): {ev.key_fingerprint[:24]}...\n"
-                f"Timestamp: {ev.event_timestamp}"
+            status_text = (
+                "Pending Upload" if out_item.sync_status == "PENDING_UPLOAD" else out_item.sync_status
             )
-            info.setObjectName("MonoValue")
-            info.setWordWrap(True)
-            row_layout.addWidget(info, stretch=1)
+            summary_lbl = QLabel(
+                f"Receipt for Watermark {ev.watermark_id[:12]}...  ·  {status_text}\n"
+                f"Created: {ev.event_timestamp}"
+            )
+            summary_lbl.setObjectName("MutedText")
+            summary_lbl.setWordWrap(True)
+            top_line.addWidget(summary_lbl, stretch=1)
 
             export_btn = QPushButton("Export JSON...")
             export_btn.setObjectName("SecondaryButton")
             export_btn.clicked.connect(
                 lambda _checked=False, item=out_item: self._handle_export_outbox_item(item)
             )
-            row_layout.addWidget(export_btn)
+            top_line.addWidget(export_btn)
+            row_outer.addLayout(top_line)
+
+            sig_section = CollapsibleSection("Show Receipt Signatures & IDs")
+            info = QLabel(
+                f"Event ID: {ev.event_id}  |  Status: {out_item.sync_status}\n"
+                f"Document ID: {ev.document_id}  |  Watermark ID: {ev.watermark_id}\n"
+                f"Signing Key Fingerprint ({ev.signature_algorithm}): {ev.key_fingerprint[:24]}..."
+            )
+            info.setObjectName("MonoValue")
+            info.setWordWrap(True)
+            sig_section.content_layout.addWidget(info)
+            row_outer.addWidget(sig_section)
             self.outbox_layout.addWidget(row)
 
     def _handle_export_outbox_item(self, item: OutboxProvenanceItem) -> None:

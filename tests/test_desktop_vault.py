@@ -234,6 +234,9 @@ def test_pyside6_desktop_window_screens_and_autolock(
     try:
         assert window.windowTitle() == "VERITAS — Recipient Desktop Client"
         assert "Not Created" in window.vault_badge.text()
+        assert window.overview_screen.primary_action_btn.text() == "Create Vault && Keys"
+        window.overview_screen.primary_action_btn.click()
+        assert window.stack.currentWidget() is window.keys_screen
 
         # Navigate across all 5 initial navigation screens
         for key in ("overview", "keys", "import", "decrypted", "settings"):
@@ -247,9 +250,35 @@ def test_pyside6_desktop_window_screens_and_autolock(
 
         assert manager.is_unlocked()
         assert "Unlocked" in window.vault_badge.text()
+        assert window.overview_screen.primary_action_btn.text() == "Bind Recipient UUID"
+
+        # Collapsible technical sections start collapsed and expand cleanly on toggle
+        assert not window.keys_screen.fp_details_section.toggle_btn.isChecked()
+        window.keys_screen.fp_details_section.toggle_btn.click()
+        assert window.keys_screen.fp_details_section.toggle_btn.isChecked()
+        assert not window.import_screen.meta_card.isVisibleTo(window.import_screen)
+
+        window.navigate_to("verify")
+        assert not window.verify_screen.auth_key_input.isVisibleTo(window.verify_screen)
+        window.verify_screen.use_hmac_toggle.setChecked(True)
+        assert window.verify_screen.auth_key_input.isVisibleTo(window.verify_screen)
+        window.verify_screen.auth_key_input.setText("secret-hmac")
+        window.verify_screen.use_hmac_toggle.setChecked(False)
+        assert window.verify_screen.auth_key_input.text() == ""
+        window.navigate_to("keys")
+
         meta = manager.get_public_metadata()
         assert meta.kem_key_fingerprint in window.keys_screen.kem_fp_row.value_label.text()
         assert meta.dsa_key_fingerprint in window.keys_screen.dsa_fp_row.value_label.text()
+
+        # Bind Recipient UUID -> Overview primary action advances to Import Document Package
+        window.keys_screen.recipient_id_input.setText("11111111-1111-4111-8111-111111111111")
+        window.keys_screen.bind_btn.click()
+        assert window.overview_screen.primary_action_btn.text() == "Import Document Package"
+        window.navigate_to("overview")
+        window.overview_screen.primary_action_btn.click()
+        assert window.stack.currentWidget() is window.import_screen
+        window.navigate_to("keys")
 
         # Lock via UI button
         window.keys_screen.lock_btn.click()

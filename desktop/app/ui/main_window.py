@@ -105,7 +105,7 @@ class VeritasDesktopWindow(QMainWindow):
             self._nav_buttons[key] = btn
 
         sb_layout.addStretch()
-        footer_lbl = QLabel("Offline Enclave · PQC Vault\nML-KEM-768 / ML-DSA-65 · v0.1.0")
+        footer_lbl = QLabel("Offline Vault · v0.1.0")
         footer_lbl.setObjectName("MutedText")
         footer_lbl.setWordWrap(True)
         sb_layout.addWidget(footer_lbl)

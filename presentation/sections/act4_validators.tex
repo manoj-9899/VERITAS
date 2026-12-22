@@ -1,0 +1,34 @@
+% =============================================================================
+% Act 4 — The Witness Council: 4-Validator Ledger (Slide 12)
+% =============================================================================
+\setveritasact{THE 4-VALIDATOR LEDGER}
+
+% -----------------------------------------------------------------------------
+% Slide 12: Anchoring Receipts, Quorum & Chain Checks
+% -----------------------------------------------------------------------------
+\begin{frame}{Saving Receipts, Voting \& Checking the Chain}{4-Validator Proof}
+  \begin{veritaspanel}[veritasAccent]
+    \centering
+    \vspace{0.5mm}
+    \input{figures/quorum_consensus}
+  \end{veritaspanel}
+
+  \vspace{2mm}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.47\textwidth}
+      \begin{veritasbox}[veritasSuccess]{How Block \#1 Gets Locked}{33mm}
+        \fontsize{8.3}{10.4}\selectfont
+        \begin{itemize}\setlength{\itemsep}{3.5pt}
+          \item \textbf{Upload Receipt:} Checks the digital signature (fake edits fail with \texttt{422}).
+          \item \textbf{Anchor Pending:} Needs at least \textbf{3 of 4} validator votes to seal Block \texttt{\#1}.
+          \item \textbf{Verify Chain:} Confirms all block links and votes match across nodes.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \veritasscreenshot{slide14_ledger_block1.png}{Web Console — Block \#1 saved with 4 validator signatures}{26mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 12: Instead of trusting one database, 4 independent validators check the signed receipt and vote. Even changing 1 character in \texttt{alice\_provenance.json} gets blocked with HTTP 422. At least 3 of 4 validators must sign to lock Block \#1.}
+\end{frame}

@@ -18,6 +18,7 @@ from ledger.keystore import (  # noqa: E402
     save_genesis_config,
 )
 from ledger.storage import ValidatorLedgerStore  # noqa: E402
+from ledger.tls import generate_cluster_mtls_pki  # noqa: E402
 from shared.ledger import (  # noqa: E402
     GenesisConfig,
     GenesisValidatorEntry,
@@ -34,6 +35,7 @@ def initialize_validator_cluster(
     base_port: int = 8101,
     host: str = "127.0.0.1",
     overwrite: bool = False,
+    enable_mtls: bool = False,
 ) -> GenesisConfig:
     """Initialize 4 independent validator identities, registry authority key, genesis JSON, and 4 DBs.
 
@@ -63,9 +65,10 @@ def initialize_validator_cluster(
         overwrite=overwrite,
     )
 
+    scheme = "https" if enable_mtls else "http"
     entries: list[GenesisValidatorEntry] = []
     for offset, vid in enumerate(DEFAULT_VALIDATOR_IDS):
-        endpoint = f"http://{host}:{base_port + offset}"
+        endpoint = f"{scheme}://{host}:{base_port + offset}"
         _, entry = generate_and_save_validator_identity(
             validators_dir / vid / "keys",
             validator_id=vid,
@@ -73,6 +76,14 @@ def initialize_validator_cluster(
             overwrite=overwrite,
         )
         entries.append(entry)
+
+    if enable_mtls:
+        generate_cluster_mtls_pki(
+            validators_dir / "tls",
+            validator_ids=DEFAULT_VALIDATOR_IDS,
+            host=host,
+            overwrite=overwrite,
+        )
 
     genesis = create_genesis_config(
         validators=entries,
@@ -113,6 +124,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--base-port", type=int, default=8101)
     parser.add_argument("--force-reset", action="store_true")
+    parser.add_argument("--enable-mtls", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -123,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         registry_authority_dir=args.registry_authority_dir,
         base_port=args.base_port,
         overwrite=args.force_reset,
+        enable_mtls=args.enable_mtls,
     )
     print(f"Initialized VERITAS genesis chain_id={genesis.chain_id} hash={genesis.genesis_block_hash}")
     print(f"Registry authority fingerprint: {genesis.registry_authority.dsa_key_fingerprint}")

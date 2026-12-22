@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,9 @@ import pymupdf
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import Settings
+from backend.app.core.config import REPO_ROOT, Settings
 from backend.app.core.exceptions import VeritasAPIError
+from backend.app.services.ledger_service import build_mtls_config
 from backend.app.models.distribution import DocumentDistribution
 from backend.app.models.document import Document
 from backend.app.models.investigation import InvestigationReport
@@ -38,7 +40,7 @@ from backend.app.schemas.investigation import (
 from crypto_engine.hashing import hash_document_bytes, public_key_fingerprint
 from crypto_engine.signatures import SIGNATURE_ALGORITHM
 from ledger.coordinator import ClientFactory, LedgerCoordinator
-from ledger.exceptions import LedgerError, ValidatorIdentityError
+from ledger.exceptions import LedgerError, ValidatorIdentityError, ValidatorTLSError
 from ledger.keystore import load_genesis_config
 from shared.ledger import (
     BLOCK_VERSION,
@@ -48,6 +50,7 @@ from shared.ledger import (
     LedgerValidationError,
     QuorumCertificate,
     SignedRegistrySnapshot,
+    TrustedRegistrySnapshot,
     validate_provenance_event_against_registry,
     verify_quorum_certificate,
     verify_signed_registry_snapshot,
@@ -132,38 +135,44 @@ async def read_and_validate_pdf_upload(
     return raw
 
 
-def _verify_event_ledger_inclusion(
+@dataclass(frozen=True)
+class _AuditedClusterChains:
+    """Verified genesis-to-tip block bundles collected across reachable validators."""
+
+    status: ChainVerificationStatus
+    genesis: GenesisConfig | None
+    bundles_by_height: dict[int, CommittedLedgerBlock]
+    agreeing_validators_by_height: dict[int, list[str]]
+    checks: list[EvidenceCheckItem]
+
+
+def _fetch_validator_blocks(coordinator: LedgerCoordinator, endpoint_url: str) -> list[dict[str, Any]]:
+    """Fetch full ordered blocks starting at genesis from one reachable validator."""
+    all_items: list[dict[str, Any]] = []
+    from_height = 0
+    page_limit = 500
+    with coordinator._client(endpoint_url) as client:
+        while True:
+            resp = client.get("/chain/blocks", params={"from_height": from_height, "limit": page_limit})
+            if resp.status_code != 200:
+                raise LedgerError(f"Unexpected status {resp.status_code} fetching chain blocks.")
+            items = list(resp.json().get("items", []))
+            if not items:
+                break
+            all_items.extend(items)
+            if len(items) < page_limit:
+                break
+            from_height += len(items)
+    return all_items
+
+
+def _load_and_audit_cluster_chains(
     *,
-    signed_record: SignedProvenanceRecord,
-    row: ProvenanceEventRecord,
     settings: Settings,
     client_factory: ClientFactory | None = None,
-) -> tuple[
-    LedgerInclusionStatus,
-    ChainVerificationStatus,
-    dict[str, Any] | None,
-    list[EvidenceCheckItem],
-    str | None,
-]:
-    """Independently verify ledger block inclusion, 3-of-4 certificate, and genesis chain continuity."""
+) -> _AuditedClusterChains:
+    """Load and independently audit genesis-to-tip chains across reachable validators."""
     checks: list[EvidenceCheckItem] = []
-
-    if row.ledger_status in {"pending_ledger", "proposed", "ledger_error", "rejected"} and (
-        row.anchored_block_height is None
-    ):
-        checks.append(
-            EvidenceCheckItem(
-                step="ledger_inclusion",
-                category="observed",
-                passed=False,
-                status="NOT_ANCHORED",
-                detail=(
-                    f"Matched provenance event {row.event_id} currently has status "
-                    f"{row.ledger_status!r} and has not been anchored into a ledger block yet."
-                ),
-            )
-        )
-        return "NOT_ANCHORED", "NOT_CHECKED", None, checks, None
 
     try:
         genesis = load_genesis_config(settings.genesis_config_path)
@@ -177,15 +186,30 @@ def _verify_event_ledger_inclusion(
                 detail=f"Trusted ledger genesis configuration unavailable: {exc}",
             )
         )
-        return "UNAVAILABLE", "UNAVAILABLE", None, checks, None
+        return _AuditedClusterChains("UNAVAILABLE", None, {}, {}, checks)
 
-    coordinator = LedgerCoordinator(
-        genesis,
-        timeout_seconds=settings.ledger_request_timeout_seconds,
-        client_factory=client_factory,
-    )
+    try:
+        coordinator = LedgerCoordinator(
+            genesis,
+            timeout_seconds=settings.ledger_request_timeout_seconds,
+            client_factory=client_factory,
+            mtls_config=build_mtls_config(settings),
+        )
+    except ValidatorTLSError as exc:
+        checks.append(
+            EvidenceCheckItem(
+                step="ledger_mtls_configuration",
+                category="cryptographically_verified",
+                passed=False,
+                status="FAILED",
+                detail=f"Validator mTLS configuration failed: {exc}",
+            )
+        )
+        return _AuditedClusterChains("FAILED", genesis, {}, {}, checks)
+
     cluster_report = coordinator.verify_cluster_chains()
     tampered = list(cluster_report.get("tampered_validators", []))
+    tls_failed = list(cluster_report.get("tls_failed_validators", []))
     conflict = bool(cluster_report.get("conflict_detected", False))
     reachable_verified = int(cluster_report.get("reachable_verified_count", 0))
 
@@ -202,9 +226,23 @@ def _verify_event_ledger_inclusion(
                 ),
             )
         )
-        return "INVALID", "FAILED", None, checks, None
+        return _AuditedClusterChains("FAILED", genesis, {}, {}, checks)
 
     if reachable_verified < genesis.quorum_threshold:
+        if tls_failed and reachable_verified + len(tls_failed) >= genesis.quorum_threshold:
+            checks.append(
+                EvidenceCheckItem(
+                    step="ledger_mtls_peer_verification",
+                    category="cryptographically_verified",
+                    passed=False,
+                    status="FAILED",
+                    detail=(
+                        f"Validator mTLS certificate verification failed for node(s) {tls_failed}; "
+                        f"only {reachable_verified} verified peers remain (need >= {genesis.quorum_threshold})."
+                    ),
+                )
+            )
+            return _AuditedClusterChains("FAILED", genesis, {}, {}, checks)
         checks.append(
             EvidenceCheckItem(
                 step="ledger_quorum_reachability",
@@ -217,22 +255,8 @@ def _verify_event_ledger_inclusion(
                 ),
             )
         )
-        return "UNAVAILABLE", "UNAVAILABLE", None, checks, None
+        return _AuditedClusterChains("UNAVAILABLE", genesis, {}, {}, checks)
 
-    target_height = row.anchored_block_height
-    if target_height is None or target_height < 1:
-        checks.append(
-            EvidenceCheckItem(
-                step="ledger_inclusion",
-                category="cryptographically_verified",
-                passed=False,
-                status="INVALID",
-                detail="Database marked event anchored without a valid anchored_block_height >= 1.",
-            )
-        )
-        return "INVALID", "VERIFIED", None, checks, None
-
-    # Fetch committed chains directly across all verified reachable validators to cross-verify independently.
     valid_validators = [v for v in cluster_report["validators"] if v.get("valid")]
     blocks_by_validator: dict[str, list[dict[str, Any]]] = {}
     for v_info in valid_validators:
@@ -241,10 +265,7 @@ def _verify_event_ledger_inclusion(
         if entry is None:
             continue
         try:
-            with coordinator._client(entry.endpoint_url) as client:
-                resp = client.get("/chain/blocks", params={"from_height": 0, "limit": 500})
-            if resp.status_code == 200:
-                blocks_by_validator[vid] = resp.json().get("items", [])
+            blocks_by_validator[vid] = _fetch_validator_blocks(coordinator, entry.endpoint_url)
         except Exception:
             continue
 
@@ -258,18 +279,15 @@ def _verify_event_ledger_inclusion(
                 detail="Fewer than 3 reachable validators returned chain blocks during forensic verification.",
             )
         )
-        return "UNAVAILABLE", "UNAVAILABLE", None, checks, None
+        return _AuditedClusterChains("UNAVAILABLE", genesis, {}, {}, checks)
 
-    # Independently verify genesis-to-tip chain & target block commitment from every verified validator,
-    # allowing at most 1 lagging node whose overlapping prefix matches the canonical chain, while
-    # requiring at least quorum_threshold (3) reachable validators to hold the agreeing target block.
-    agreeing_validators: list[str] = []
-    verified_target_bundle: CommittedLedgerBlock | None = None
+    bundles_by_height: dict[int, CommittedLedgerBlock] = {}
+    agreeing_validators_by_height: dict[int, list[str]] = {}
     verified_hashes_by_height: dict[int, str] = {}
 
     for vid, raw_items in blocks_by_validator.items():
         if not raw_items:
-            return "INVALID", "FAILED", None, [
+            checks.append(
                 EvidenceCheckItem(
                     step="ledger_chain_verification",
                     category="cryptographically_verified",
@@ -277,11 +295,12 @@ def _verify_event_ledger_inclusion(
                     status="FAILED",
                     detail=f"Validator {vid} returned empty block chain.",
                 )
-            ], None
+            )
+            return _AuditedClusterChains("FAILED", genesis, {}, {}, checks)
         try:
             prev_hash: str | None = None
-            target_bundle_for_node: CommittedLedgerBlock | None = None
             node_hashes: dict[int, str] = {}
+            node_bundles: dict[int, CommittedLedgerBlock] = {}
             for idx, item in enumerate(raw_items):
                 blk = LedgerBlock.from_dict(item["block"])
                 if blk.height != idx or blk.block_version != BLOCK_VERSION or blk.chain_id != genesis.chain_id:
@@ -323,8 +342,7 @@ def _verify_event_ledger_inclusion(
                     )
                 prev_hash = blk.block_hash
                 node_hashes[blk.height] = blk.block_hash
-                if blk.height == target_height:
-                    target_bundle_for_node = committed
+                node_bundles[blk.height] = committed
 
             for h_idx, h_val in node_hashes.items():
                 if h_idx in verified_hashes_by_height and verified_hashes_by_height[h_idx] != h_val:
@@ -337,27 +355,12 @@ def _verify_event_ledger_inclusion(
                             detail=f"Validator {vid} disagrees on block_hash at height {h_idx}.",
                         )
                     )
-                    return "INVALID", "FAILED", None, checks, None
+                    return _AuditedClusterChains("FAILED", genesis, {}, {}, checks)
                 verified_hashes_by_height[h_idx] = h_val
 
-            if target_bundle_for_node is not None:
-                if verified_target_bundle is None:
-                    verified_target_bundle = target_bundle_for_node
-                elif (
-                    verified_target_bundle.block.block_hash
-                    != target_bundle_for_node.block.block_hash
-                ):
-                    checks.append(
-                        EvidenceCheckItem(
-                            step="ledger_consensus_consistency",
-                            category="cryptographically_verified",
-                            passed=False,
-                            status="FAILED",
-                            detail=f"Validator {vid} disagrees on block_hash at height {target_height}.",
-                        )
-                    )
-                    return "INVALID", "FAILED", None, checks, None
-                agreeing_validators.append(vid)
+            for h_idx, committed_bundle in node_bundles.items():
+                bundles_by_height.setdefault(h_idx, committed_bundle)
+                agreeing_validators_by_height.setdefault(h_idx, []).append(vid)
         except (KeyError, TypeError, ValueError, LedgerValidationError, ProvenanceValidationError) as exc:
             checks.append(
                 EvidenceCheckItem(
@@ -368,8 +371,189 @@ def _verify_event_ledger_inclusion(
                     detail=f"Independent ledger audit failed on {vid}: {exc}",
                 )
             )
-            return "INVALID", "FAILED", None, checks, None
+            return _AuditedClusterChains("FAILED", genesis, {}, {}, checks)
 
+    return _AuditedClusterChains(
+        status="VERIFIED",
+        genesis=genesis,
+        bundles_by_height=bundles_by_height,
+        agreeing_validators_by_height=agreeing_validators_by_height,
+        checks=[],
+    )
+
+
+def _scan_cluster_for_watermark(
+    audit: _AuditedClusterChains,
+    watermark_id: str,
+) -> list[tuple[CommittedLedgerBlock, SignedProvenanceRecord]]:
+    """Scan audited quorum-backed ledger blocks for events matching watermark_id."""
+    if audit.genesis is None:
+        return []
+    target_wm = watermark_id.lower()
+    matches: list[tuple[CommittedLedgerBlock, SignedProvenanceRecord]] = []
+    for height in sorted(audit.bundles_by_height):
+        if len(audit.agreeing_validators_by_height.get(height, [])) < audit.genesis.quorum_threshold:
+            continue
+        bundle = audit.bundles_by_height[height]
+        for ev_record in bundle.events:
+            if ev_record.event.watermark_id.lower() == target_wm:
+                matches.append((bundle, ev_record))
+    return matches
+
+
+def _verify_recipient_signature_and_registry(
+    db: Session,
+    signed_record: SignedProvenanceRecord,
+    *,
+    snapshot: TrustedRegistrySnapshot | None = None,
+) -> tuple[str | None, bool]:
+    """Verify ML-DSA-65 signature and registry bindings from SQLite or signed snapshot."""
+    ev = signed_record.event
+    recipient = db.scalar(select(Recipient).where(Recipient.id == ev.recipient_id))
+    document = db.scalar(select(Document).where(Document.id == ev.document_id))
+    distribution = db.scalar(
+        select(DocumentDistribution).where(
+            DocumentDistribution.document_id == ev.document_id,
+            DocumentDistribution.recipient_id == ev.recipient_id,
+        )
+    )
+
+    used_snapshot_fallback = False
+    snap_recipient = snapshot.get_recipient(ev.recipient_id) if snapshot is not None else None
+    snap_document = snapshot.get_document(ev.document_id) if snapshot is not None else None
+    snap_distribution = (
+        snapshot.get_distribution(ev.document_id, ev.recipient_id)
+        if snapshot is not None
+        else None
+    )
+
+    if recipient is not None:
+        dsa_algorithm = recipient.dsa_algorithm
+        dsa_public_key = recipient.dsa_public_key
+        dsa_fingerprint = recipient.dsa_key_fingerprint
+    elif snap_recipient is not None:
+        used_snapshot_fallback = True
+        dsa_algorithm = snap_recipient.dsa_algorithm
+        dsa_public_key = snap_recipient.dsa_public_key_bytes
+        dsa_fingerprint = snap_recipient.dsa_key_fingerprint
+    else:
+        return f"Registered recipient {ev.recipient_id} not found.", False
+
+    if document is not None:
+        doc_sha256 = document.original_sha256
+        doc_enc_alg = document.encryption_algorithm
+    elif snap_document is not None:
+        used_snapshot_fallback = True
+        doc_sha256 = snap_document.original_sha256
+        doc_enc_alg = snap_document.encryption_algorithm
+    else:
+        return f"Registered document {ev.document_id} not found.", used_snapshot_fallback
+
+    if distribution is not None:
+        dist_kem_alg = distribution.kem_algorithm
+        dist_hkdf_alg = distribution.hkdf_algorithm
+    elif snap_distribution is not None:
+        used_snapshot_fallback = True
+        dist_kem_alg = snap_distribution.kem_algorithm
+        dist_hkdf_alg = snap_distribution.hkdf_algorithm
+    else:
+        return (
+            f"No distribution record authorizes recipient {ev.recipient_id} for document {ev.document_id}.",
+            used_snapshot_fallback,
+        )
+
+    if dsa_algorithm != SIGNATURE_ALGORITHM or ev.signature_algorithm != SIGNATURE_ALGORITHM:
+        return "Unsupported signature algorithm (expected ML-DSA-65).", used_snapshot_fallback
+    if (
+        public_key_fingerprint(dsa_public_key) != dsa_fingerprint
+        or dsa_fingerprint != ev.key_fingerprint
+    ):
+        return "Recipient ML-DSA-65 public-key fingerprint mismatch.", used_snapshot_fallback
+    if (
+        doc_sha256 != ev.original_sha256
+        or doc_enc_alg != ev.encryption_algorithm
+        or dist_kem_alg != ev.kem_algorithm
+        or dist_hkdf_alg != ev.kdf_algorithm
+    ):
+        return (
+            "Document hash or cryptographic parameters mismatch distribution record.",
+            used_snapshot_fallback,
+        )
+    if not verify_signed_provenance_record(
+        signed_record,
+        dsa_public_key=dsa_public_key,
+        expected_fingerprint=dsa_fingerprint,
+    ):
+        return (
+            "ML-DSA-65 signature over canonical provenance bytes failed verification.",
+            used_snapshot_fallback,
+        )
+    return None, used_snapshot_fallback
+
+
+def _verify_event_ledger_inclusion(
+    *,
+    signed_record: SignedProvenanceRecord,
+    row: ProvenanceEventRecord | None,
+    settings: Settings,
+    client_factory: ClientFactory | None = None,
+    audit: _AuditedClusterChains | None = None,
+    recovered_block_height: int | None = None,
+    recovered_block_hash: str | None = None,
+) -> tuple[
+    LedgerInclusionStatus,
+    ChainVerificationStatus,
+    dict[str, Any] | None,
+    list[EvidenceCheckItem],
+    str | None,
+]:
+    """Independently verify ledger block inclusion, 3-of-4 certificate, and genesis chain continuity."""
+    checks: list[EvidenceCheckItem] = []
+
+    if (
+        row is not None
+        and row.ledger_status in {"pending_ledger", "proposed", "ledger_error", "rejected"}
+        and row.anchored_block_height is None
+    ):
+        checks.append(
+            EvidenceCheckItem(
+                step="ledger_inclusion",
+                category="observed",
+                passed=False,
+                status="NOT_ANCHORED",
+                detail=(
+                    f"Matched provenance event {row.event_id} currently has status "
+                    f"{row.ledger_status!r} and has not been anchored into a ledger block yet."
+                ),
+            )
+        )
+        return "NOT_ANCHORED", "NOT_CHECKED", None, checks, None
+
+    if audit is None:
+        audit = _load_and_audit_cluster_chains(settings=settings, client_factory=client_factory)
+
+    if audit.status != "VERIFIED" or audit.genesis is None:
+        inclusion_status: LedgerInclusionStatus = (
+            "INVALID" if audit.status == "FAILED" else "UNAVAILABLE"
+        )
+        return inclusion_status, audit.status, None, [*checks, *audit.checks], None
+
+    genesis = audit.genesis
+    target_height = row.anchored_block_height if row is not None else recovered_block_height
+    if target_height is None or target_height < 1:
+        checks.append(
+            EvidenceCheckItem(
+                step="ledger_inclusion",
+                category="cryptographically_verified",
+                passed=False,
+                status="INVALID",
+                detail="Database marked event anchored without a valid anchored_block_height >= 1.",
+            )
+        )
+        return "INVALID", "VERIFIED", None, checks, None
+
+    verified_target_bundle = audit.bundles_by_height.get(target_height)
+    agreeing_validators = audit.agreeing_validators_by_height.get(target_height, [])
     if verified_target_bundle is None or len(agreeing_validators) < genesis.quorum_threshold:
         checks.append(
             EvidenceCheckItem(
@@ -387,7 +571,7 @@ def _verify_event_ledger_inclusion(
     blk = verified_target_bundle.block
     cert = verified_target_bundle.certificate
 
-    if row.anchored_block_hash is not None and blk.block_hash != row.anchored_block_hash:
+    if row is not None and row.anchored_block_hash is not None and blk.block_hash != row.anchored_block_hash:
         checks.append(
             EvidenceCheckItem(
                 step="backend_anchor_hash_match",
@@ -395,6 +579,18 @@ def _verify_event_ledger_inclusion(
                 passed=False,
                 status="INVALID",
                 detail="Backend anchored_block_hash does not match verified ledger block hash.",
+            )
+        )
+        return "INVALID", "FAILED", None, checks, None
+
+    if recovered_block_hash is not None and blk.block_hash != recovered_block_hash:
+        checks.append(
+            EvidenceCheckItem(
+                step="ledger_block_hash_match",
+                category="cryptographically_verified",
+                passed=False,
+                status="INVALID",
+                detail="Recovered block_hash disagrees with verified ledger block hash.",
             )
         )
         return "INVALID", "FAILED", None, checks, None
@@ -495,9 +691,52 @@ def _verify_event_ledger_inclusion(
     return "VERIFIED", "VERIFIED", cert_summary, checks, blk.block_hash
 
 
+def _build_trust_posture(settings: Settings | None) -> dict[str, Any]:
+    """Summarize deployment key-isolation, transport mTLS, and clock trust boundaries."""
+    if settings is None:
+        return {
+            "deployment_mode": "offline",
+            "deployment_profile": "local_demo",
+            "registry_key_isolation": "co_located_local_storage",
+            "validator_transport": "loopback_http",
+            "timestamp_source": "investigator_backend_utc_clock_untrusted",
+            "external_tsa_present": False,
+            "report_signing": "backend_sha256_only_not_validator_signed",
+        }
+
+    default_storage_root = (REPO_ROOT / "storage").resolve()
+    try:
+        resolved_auth = settings.registry_authority_dir.resolve()
+        is_co_located = resolved_auth.is_relative_to(default_storage_root)
+    except OSError:
+        is_co_located = True
+
+    if settings.registry_authority_signing_hook:
+        key_isolation = "external_signing_hook"
+    elif not is_co_located:
+        key_isolation = "isolated_offline_path"
+    else:
+        key_isolation = "co_located_local_storage"
+
+    return {
+        "deployment_mode": settings.mode,
+        "deployment_profile": settings.deployment_profile,
+        "registry_key_isolation": key_isolation,
+        "validator_transport": "mtls_enforced" if settings.validator_mtls_enabled else "loopback_http",
+        "timestamp_source": "investigator_backend_utc_clock_untrusted",
+        "external_tsa_present": False,
+        "clock_trust_note": (
+            settings.clock_trust_note
+            or "Report and block timestamps reflect local backend/validator UTC system clocks without external TSA notarization."
+        ),
+        "report_signing": "backend_sha256_only_not_validator_signed",
+    }
+
+
 def _finalize_and_persist_report(
     db: Session,
     *,
+    settings: Settings | None = None,
     uploaded_file_sha256: str,
     uploaded_file_size_bytes: int,
     extraction_status: str,
@@ -576,6 +815,7 @@ def _finalize_and_persist_report(
         "limitations": list(FORENSIC_LIMITATIONS),
         "provenance_record_summary": provenance_record_summary,
         "ledger_certificate_summary": ledger_certificate_summary,
+        "trust_posture": _build_trust_posture(settings),
     }
     report_hash = compute_attribution_report_hash(draft_dict)
     draft_dict["report_hash"] = report_hash
@@ -666,6 +906,7 @@ def attribute_pdf_bytes(
         )
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -701,33 +942,6 @@ def attribute_pdf_bytes(
         select(ProvenanceEventRecord).where(ProvenanceEventRecord.watermark_id == wm_id.lower())
     ).all()
 
-    if len(matching_rows) == 0:
-        checks.append(
-            EvidenceCheckItem(
-                step="provenance_lookup",
-                category="observed",
-                passed=False,
-                status="NOT_FOUND",
-                detail=f"No stored DECRYPTION_PROVENANCE event matched watermark_id {wm_id}.",
-            )
-        )
-        return _finalize_and_persist_report(
-            db,
-            uploaded_file_sha256=file_sha256,
-            uploaded_file_size_bytes=file_size,
-            extraction_status=extraction.status,
-            watermark_id=wm_id,
-            watermark_version=wm_ver,
-            extraction_confidence=extraction.confidence,
-            bit_agreement_ratio=extraction.bit_agreement_ratio,
-            ecc_corrected_bits=extraction.ecc_corrected_bits,
-            pages_analyzed=extraction.pages_analyzed,
-            overall_attribution_status="WATERMARK_FOUND_NO_EVENT",
-            summary=f"Watermark ID {wm_id} was extracted, but no matching signed provenance record exists.",
-            evidence_chain=[*evidence_chain, "Provenance Lookup: 0 matches"],
-            evidence_checks=checks,
-        )
-
     if len(matching_rows) > 1:
         checks.append(
             EvidenceCheckItem(
@@ -740,6 +954,7 @@ def attribute_pdf_bytes(
         )
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -755,48 +970,220 @@ def attribute_pdf_bytes(
             evidence_checks=checks,
         )
 
-    row = matching_rows[0]
-    evidence_chain.append(f"Signed Provenance Event ({row.event_id})")
+    row: ProvenanceEventRecord | None = None
+    cluster_audit: _AuditedClusterChains | None = None
+    recovered_bundle: CommittedLedgerBlock | None = None
+    recovered_block_height: int | None = None
+    recovered_block_hash: str | None = None
 
-    # Re-parse canonical signed provenance event and check watermark version/ID binding
-    try:
-        signed_record = SignedProvenanceRecord.from_dict(
-            {
-                "event": json.loads(row.canonical_event_json),
-                "signature_algorithm": row.signature_algorithm,
-                "key_fingerprint": row.key_fingerprint,
-                "signature_b64": row.signature_b64,
-                "domain": row.signature_domain,
-            }
+    if len(matching_rows) == 1:
+        row = matching_rows[0]
+        evidence_chain.append(f"Signed Provenance Event ({row.event_id})")
+
+        # Re-parse canonical signed provenance event and check watermark version/ID binding
+        try:
+            signed_record = SignedProvenanceRecord.from_dict(
+                {
+                    "event": json.loads(row.canonical_event_json),
+                    "signature_algorithm": row.signature_algorithm,
+                    "key_fingerprint": row.key_fingerprint,
+                    "signature_b64": row.signature_b64,
+                    "domain": row.signature_domain,
+                }
+            )
+            canonical_hash = signed_record.event_hash_hex()
+        except (TypeError, ValueError, ProvenanceValidationError) as exc:
+            checks.append(
+                EvidenceCheckItem(
+                    step="provenance_canonical_validation",
+                    category="cryptographically_verified",
+                    passed=False,
+                    status="INVALID",
+                    detail=f"Matched provenance event failed canonical schema validation: {exc}",
+                )
+            )
+            return _finalize_and_persist_report(
+                db,
+                settings=settings,
+                uploaded_file_sha256=file_sha256,
+                uploaded_file_size_bytes=file_size,
+                extraction_status=extraction.status,
+                watermark_id=wm_id,
+                watermark_version=wm_ver,
+                extraction_confidence=extraction.confidence,
+                bit_agreement_ratio=extraction.bit_agreement_ratio,
+                ecc_corrected_bits=extraction.ecc_corrected_bits,
+                pages_analyzed=extraction.pages_analyzed,
+                event_id=row.event_id,
+                provenance_signature_status="INVALID",
+                overall_attribution_status="PROVENANCE_SIGNATURE_INVALID",
+                summary=f"Matched event {row.event_id} failed canonical provenance schema validation.",
+                evidence_chain=[*evidence_chain, "Schema Validation: FAILED"],
+                evidence_checks=checks,
+            )
+    else:
+        # Ledger-first fallback: SQLite had no row (e.g. DB cleared/rebuilt); scan committed validator blocks.
+        cluster_audit = _load_and_audit_cluster_chains(
+            settings=settings,
+            client_factory=client_factory,
         )
+        if cluster_audit.status == "FAILED":
+            checks.append(
+                EvidenceCheckItem(
+                    step="provenance_lookup",
+                    category="observed",
+                    passed=False,
+                    status="NOT_FOUND",
+                    detail=(
+                        f"No SQLite row matched watermark_id {wm_id}; validator fallback scan aborted "
+                        "due to ledger verification failure."
+                    ),
+                )
+            )
+            checks.extend(cluster_audit.checks)
+            return _finalize_and_persist_report(
+                db,
+                settings=settings,
+                uploaded_file_sha256=file_sha256,
+                uploaded_file_size_bytes=file_size,
+                extraction_status=extraction.status,
+                watermark_id=wm_id,
+                watermark_version=wm_ver,
+                extraction_confidence=extraction.confidence,
+                bit_agreement_ratio=extraction.bit_agreement_ratio,
+                ecc_corrected_bits=extraction.ecc_corrected_bits,
+                pages_analyzed=extraction.pages_analyzed,
+                ledger_inclusion_status="INVALID",
+                chain_verification_status="FAILED",
+                overall_attribution_status="LEDGER_VERIFICATION_FAILED",
+                summary=(
+                    f"Watermark ID {wm_id} matched no local SQLite event and validator cluster audit failed."
+                ),
+                evidence_chain=[*evidence_chain, "Ledger Fallback Verification: FAILED"],
+                evidence_checks=checks,
+            )
+
+        if cluster_audit.status == "UNAVAILABLE":
+            checks.append(
+                EvidenceCheckItem(
+                    step="provenance_lookup",
+                    category="assumption_boundary",
+                    passed=False,
+                    status="UNAVAILABLE",
+                    detail=(
+                        f"No SQLite row matched watermark_id {wm_id} and fewer than quorum "
+                        "verified validators were reachable to scan committed ledger blocks."
+                    ),
+                )
+            )
+            checks.extend(cluster_audit.checks)
+            return _finalize_and_persist_report(
+                db,
+                settings=settings,
+                uploaded_file_sha256=file_sha256,
+                uploaded_file_size_bytes=file_size,
+                extraction_status=extraction.status,
+                watermark_id=wm_id,
+                watermark_version=wm_ver,
+                extraction_confidence=extraction.confidence,
+                bit_agreement_ratio=extraction.bit_agreement_ratio,
+                ecc_corrected_bits=extraction.ecc_corrected_bits,
+                pages_analyzed=extraction.pages_analyzed,
+                ledger_inclusion_status="UNAVAILABLE",
+                chain_verification_status="UNAVAILABLE",
+                overall_attribution_status="LEDGER_UNAVAILABLE",
+                summary=(
+                    f"Watermark ID {wm_id} matched no local SQLite event and quorum validators are unavailable."
+                ),
+                evidence_chain=[*evidence_chain, "Ledger Fallback Scan: UNAVAILABLE"],
+                evidence_checks=checks,
+            )
+
+        ledger_matches = _scan_cluster_for_watermark(cluster_audit, wm_id)
+        if len(ledger_matches) == 0:
+            checks.append(
+                EvidenceCheckItem(
+                    step="provenance_lookup",
+                    category="observed",
+                    passed=False,
+                    status="NOT_FOUND",
+                    detail=(
+                        f"No stored SQLite event or committed ledger block matched watermark_id {wm_id} "
+                        f"across {len(cluster_audit.bundles_by_height)} verified block(s)."
+                    ),
+                )
+            )
+            return _finalize_and_persist_report(
+                db,
+                settings=settings,
+                uploaded_file_sha256=file_sha256,
+                uploaded_file_size_bytes=file_size,
+                extraction_status=extraction.status,
+                watermark_id=wm_id,
+                watermark_version=wm_ver,
+                extraction_confidence=extraction.confidence,
+                bit_agreement_ratio=extraction.bit_agreement_ratio,
+                ecc_corrected_bits=extraction.ecc_corrected_bits,
+                pages_analyzed=extraction.pages_analyzed,
+                overall_attribution_status="WATERMARK_FOUND_NO_EVENT",
+                summary=f"Watermark ID {wm_id} was extracted, but no matching signed provenance record exists in SQLite or the ledger.",
+                evidence_chain=[*evidence_chain, "Provenance Lookup: 0 matches (SQLite + Ledger)"],
+                evidence_checks=checks,
+            )
+
+        if len(ledger_matches) > 1:
+            checks.append(
+                EvidenceCheckItem(
+                    step="provenance_lookup",
+                    category="observed",
+                    passed=False,
+                    status="AMBIGUOUS",
+                    detail=(
+                        f"Integrity anomaly: {len(ledger_matches)} committed ledger provenance records "
+                        f"matched watermark_id {wm_id}."
+                    ),
+                )
+            )
+            return _finalize_and_persist_report(
+                db,
+                settings=settings,
+                uploaded_file_sha256=file_sha256,
+                uploaded_file_size_bytes=file_size,
+                extraction_status=extraction.status,
+                watermark_id=wm_id,
+                watermark_version=wm_ver,
+                extraction_confidence=extraction.confidence,
+                bit_agreement_ratio=extraction.bit_agreement_ratio,
+                ecc_corrected_bits=extraction.ecc_corrected_bits,
+                pages_analyzed=extraction.pages_analyzed,
+                overall_attribution_status="AMBIGUOUS_MATCH",
+                summary=(
+                    f"Ambiguous forensic match: {len(ledger_matches)} conflicting ledger provenance events "
+                    f"share watermark_id {wm_id}."
+                ),
+                evidence_chain=[*evidence_chain, f"Ledger Provenance Lookup: AMBIGUOUS ({len(ledger_matches)} events)"],
+                evidence_checks=checks,
+            )
+
+        recovered_bundle, signed_record = ledger_matches[0]
         canonical_hash = signed_record.event_hash_hex()
-    except (TypeError, ValueError, ProvenanceValidationError) as exc:
+        recovered_block_height = recovered_bundle.block.height
+        recovered_block_hash = recovered_bundle.block.block_hash
+        evidence_chain.append(
+            f"Ledger-Recovered Provenance Event ({signed_record.event.event_id}, height {recovered_block_height})"
+        )
         checks.append(
             EvidenceCheckItem(
-                step="provenance_canonical_validation",
+                step="provenance_lookup",
                 category="cryptographically_verified",
-                passed=False,
-                status="INVALID",
-                detail=f"Matched provenance event failed canonical schema validation: {exc}",
+                passed=True,
+                status="RECOVERED_FROM_LEDGER",
+                detail=(
+                    f"No SQLite row existed for watermark_id {wm_id}; recovered committed provenance event "
+                    f"{signed_record.event.event_id} directly from verified ledger block height "
+                    f"{recovered_block_height}."
+                ),
             )
-        )
-        return _finalize_and_persist_report(
-            db,
-            uploaded_file_sha256=file_sha256,
-            uploaded_file_size_bytes=file_size,
-            extraction_status=extraction.status,
-            watermark_id=wm_id,
-            watermark_version=wm_ver,
-            extraction_confidence=extraction.confidence,
-            bit_agreement_ratio=extraction.bit_agreement_ratio,
-            ecc_corrected_bits=extraction.ecc_corrected_bits,
-            pages_analyzed=extraction.pages_analyzed,
-            event_id=row.event_id,
-            provenance_signature_status="INVALID",
-            overall_attribution_status="PROVENANCE_SIGNATURE_INVALID",
-            summary=f"Matched event {row.event_id} failed canonical provenance schema validation.",
-            evidence_chain=[*evidence_chain, "Schema Validation: FAILED"],
-            evidence_checks=checks,
         )
 
     ev = signed_record.event
@@ -818,8 +1205,7 @@ def attribute_pdf_bytes(
     }
 
     if (
-        canonical_hash != row.canonical_event_hash
-        or ev.event_id != row.event_id
+        (row is not None and (canonical_hash != row.canonical_event_hash or ev.event_id != row.event_id))
         or ev.watermark_id != wm_id
         or ev.watermark_version != wm_ver
     ):
@@ -834,6 +1220,7 @@ def attribute_pdf_bytes(
         )
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -860,46 +1247,16 @@ def attribute_pdf_bytes(
         )
 
     # Independent Recipient ML-DSA-65 & Registry Binding Verification
-    recipient = db.scalar(select(Recipient).where(Recipient.id == ev.recipient_id))
-    document = db.scalar(select(Document).where(Document.id == ev.document_id))
-    distribution = db.scalar(
-        select(DocumentDistribution).where(
-            DocumentDistribution.document_id == ev.document_id,
-            DocumentDistribution.recipient_id == ev.recipient_id,
-        )
+    snapshot_for_binding = (
+        recovered_bundle.signed_registry_snapshot.snapshot
+        if recovered_bundle is not None
+        else None
     )
-
-    sig_failure_reason: str | None = None
-    if recipient is None:
-        sig_failure_reason = f"Registered recipient {ev.recipient_id} not found."
-    elif document is None:
-        sig_failure_reason = f"Registered document {ev.document_id} not found."
-    elif distribution is None:
-        sig_failure_reason = (
-            f"No distribution record authorizes recipient {ev.recipient_id} for document {ev.document_id}."
-        )
-    elif recipient.dsa_algorithm != SIGNATURE_ALGORITHM or ev.signature_algorithm != SIGNATURE_ALGORITHM:
-        sig_failure_reason = "Unsupported signature algorithm (expected ML-DSA-65)."
-    elif (
-        public_key_fingerprint(recipient.dsa_public_key) != recipient.dsa_key_fingerprint
-        or recipient.dsa_key_fingerprint != ev.key_fingerprint
-    ):
-        sig_failure_reason = "Recipient ML-DSA-65 public-key fingerprint mismatch."
-    elif (
-        document.original_sha256 != ev.original_sha256
-        or document.encryption_algorithm != ev.encryption_algorithm
-        or distribution.kem_algorithm != ev.kem_algorithm
-        or distribution.hkdf_algorithm != ev.kdf_algorithm
-    ):
-        sig_failure_reason = "Document hash or cryptographic parameters mismatch distribution record."
-    elif not verify_signed_provenance_record(
+    sig_failure_reason, used_snapshot_fallback = _verify_recipient_signature_and_registry(
+        db,
         signed_record,
-        dsa_public_key=recipient.dsa_public_key,
-        expected_fingerprint=recipient.dsa_key_fingerprint,
-    ):
-        sig_failure_reason = (
-            "ML-DSA-65 signature over canonical provenance bytes failed verification."
-        )
+        snapshot=snapshot_for_binding,
+    )
 
     if sig_failure_reason is not None:
         checks.append(
@@ -913,6 +1270,7 @@ def attribute_pdf_bytes(
         )
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -938,6 +1296,11 @@ def attribute_pdf_bytes(
             provenance_record_summary=prov_summary,
         )
 
+    binding_source = (
+        "committed signed registry snapshot and registered distribution"
+        if used_snapshot_fallback
+        else "registered recipient key fingerprint and authorized distribution"
+    )
     evidence_chain.append(f"Recipient ML-DSA-65 Verified ({ev.key_fingerprint[:16]}...)")
     checks.append(
         EvidenceCheckItem(
@@ -947,7 +1310,7 @@ def attribute_pdf_bytes(
             status="VERIFIED",
             detail=(
                 f"Detached ML-DSA-65 signature verified over canonical event bytes using "
-                f"registered recipient key fingerprint {ev.key_fingerprint[:16]}... and authorized distribution."
+                f"{binding_source} ({ev.key_fingerprint[:16]}...)."
             ),
         )
     )
@@ -959,13 +1322,20 @@ def attribute_pdf_bytes(
             row=row,
             settings=settings,
             client_factory=client_factory,
+            audit=cluster_audit,
+            recovered_block_height=recovered_block_height,
+            recovered_block_hash=recovered_block_hash,
         )
     )
     checks.extend(ledger_checks)
+    resolved_block_height = (
+        row.anchored_block_height if row is not None else recovered_block_height
+    )
 
     if inclusion_status == "NOT_ANCHORED":
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -999,6 +1369,7 @@ def attribute_pdf_bytes(
     if inclusion_status == "UNAVAILABLE":
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -1018,7 +1389,7 @@ def attribute_pdf_bytes(
             provenance_event_timestamp=ev.event_timestamp,
             provenance_signature_status="VERIFIED",
             ledger_inclusion_status="UNAVAILABLE",
-            block_height=row.anchored_block_height,
+            block_height=resolved_block_height,
             chain_verification_status=chain_status,
             overall_attribution_status="LEDGER_UNAVAILABLE",
             summary=(
@@ -1033,6 +1404,7 @@ def attribute_pdf_bytes(
     if inclusion_status != "VERIFIED" or cert_summary is None:
         return _finalize_and_persist_report(
             db,
+            settings=settings,
             uploaded_file_sha256=file_sha256,
             uploaded_file_size_bytes=file_size,
             extraction_status=extraction.status,
@@ -1052,7 +1424,7 @@ def attribute_pdf_bytes(
             provenance_event_timestamp=ev.event_timestamp,
             provenance_signature_status="VERIFIED",
             ledger_inclusion_status="INVALID",
-            block_height=row.anchored_block_height,
+            block_height=resolved_block_height,
             chain_verification_status=chain_status,
             overall_attribution_status="LEDGER_VERIFICATION_FAILED",
             summary=(
@@ -1074,6 +1446,7 @@ def attribute_pdf_bytes(
     )
     return _finalize_and_persist_report(
         db,
+        settings=settings,
         uploaded_file_sha256=file_sha256,
         uploaded_file_size_bytes=file_size,
         extraction_status=extraction.status,
@@ -1157,6 +1530,7 @@ def get_investigation_evidence(db: Session, report_id: UUID) -> InvestigationEvi
         evidence_checks=report.evidence_checks,
         provenance_record_summary=report.provenance_record_summary,
         ledger_certificate_summary=report.ledger_certificate_summary,
+        trust_posture=report.trust_posture,
         limitations=report.limitations,
     )
 

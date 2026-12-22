@@ -15,6 +15,8 @@ export function AppShell({
   healthData,
   lastCheckedAt,
   onRefreshHealth,
+  authUser = null,
+  onSignOut = null,
   children,
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -45,7 +47,7 @@ export function AppShell({
         </a>
 
         <aside className="hidden border-r border-[#E5E5DE] lg:block lg:h-screen lg:overflow-hidden">
-          <Sidebar />
+          <Sidebar authUser={authUser} />
         </aside>
 
         <dialog
@@ -57,6 +59,7 @@ export function AppShell({
           className="mobile-nav-dialog border-r border-[#E5E5DE]"
         >
           <Sidebar
+            authUser={authUser}
             showCloseButton
             onCloseMobile={() => setIsDrawerOpen(false)}
             onNavigate={() => setIsDrawerOpen(false)}
@@ -72,6 +75,8 @@ export function AppShell({
             isMobileMenuOpen={isDrawerOpen}
             onOpenMobileMenu={() => setIsDrawerOpen(true)}
             onRefreshHealth={onRefreshHealth}
+            authUser={authUser}
+            onSignOut={onSignOut}
           />
 
           <main

@@ -1,0 +1,75 @@
+% =============================================================================
+% Act 5 — Following the Trail: Leak Investigation & Governance (Slides 13–15)
+% =============================================================================
+\setveritasact{LEAK INVESTIGATION \& REVOCATION}
+
+% -----------------------------------------------------------------------------
+% Slide 13: Investigating the Leaked File
+% -----------------------------------------------------------------------------
+\begin{frame}{Tracing a Leaked PDF in Investigator Mode}{Leak Investigation}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.43\textwidth}
+      \begin{veritasbox}[veritasAccent]{3 Simple Investigation Steps}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Switch to \textbf{Investigator} mode and click \textbf{New Investigation}.
+          \item Upload the leaked PDF (scanned safely in memory only).
+          \item VERITAS reads the hidden watermark, checks Alice's signature, and verifies Block \texttt{\#1}.
+          \item Result: \veritasbadge{veritasSuccessSubtle}{veritasSuccess}{ATTRIBUTION\_VERIFIED}
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \veritasscreenshot{slide16_attribution_verified.png}{Investigator Console — Leak traced and verified back to ALICE-01}{43mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 13 (Live Demo Cue): Switch to Investigator role, upload \texttt{alice\_leaked\_briefing.pdf}, and VERITAS returns \texttt{ATTRIBUTION\_VERIFIED} pointing to \texttt{ALICE-01}, with JSON and PDF forensic report export.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 14: Honest Negative Testing
+% -----------------------------------------------------------------------------
+\begin{frame}{No Watermark Means No False Blame}{Honest Negative Check}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.43\textwidth}
+      \begin{veritascallout}{veritasWarningSubtle}{veritasWarning!45!veritasBorder}{veritasWarning}{Never Guessing Without Proof}{50mm}
+        \veritasbadge{veritasWarningSubtle}{veritasWarning}{WATERMARK\_NOT\_FOUND}
+        \hspace{2pt}
+        \veritasbadge{veritasDangerSubtle}{veritasDanger}{Withheld}
+        \vspace{5.5pt}\par
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Uploading a clean, unwatermarked PDF never blames Alice or Bob.
+          \item Name stays \textbf{Withheld}.
+          \item Broken or unanchored receipts also stop safely without false accusations.
+        \end{itemize}
+      \end{veritascallout}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \veritasscreenshot{slide18_negative_withheld.png}{Investigator Console — Clean control PDF marked WATERMARK\_NOT\_FOUND (Withheld)}{43mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 14 (Live Demo Cue): Just as important as catching a leak is avoiding false blame. Uploading \texttt{unwatermarked\_control.pdf} explicitly reports \texttt{WATERMARK\_NOT\_FOUND} and leaves attribution Withheld.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 15: Access Revocation & Automated Tests
+% -----------------------------------------------------------------------------
+\begin{frame}{Blocking User Access \& Automated Safety Tests}{Revocation \& Testing}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.43\textwidth}
+      \begin{veritasbox}[veritasAccent]{Control + Automated Checks}{50mm}
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item \textbf{Instant block:} Revoking \texttt{BOB-02} marks downloads \veritasbadge{veritasDangerSubtle}{veritasDanger}{Package Disabled} right away.
+          \item \textbf{History preserved:} Past leaks from before revocation stay traceable.
+          \item \textbf{Tested end to end:} \textbf{70 Python tests} + \textbf{9 web tests} verify every rule automatically.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \veritasscreenshot{slide19_revoked.png}{Web Console — Bob's package blocked immediately (Package Disabled)}{43mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 15: Revoking a user blocks future package downloads immediately without erasing older forensic history. Plus we can reset the entire demo back to clean block \#0 in about 10 seconds.}
+\end{frame}

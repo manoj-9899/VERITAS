@@ -1,6 +1,11 @@
 """VERITAS standalone forensic PDF watermarking engine."""
 
-from watermark_engine.dct import DEFAULT_STRENGTH
+from watermark_engine.dct import (
+    DEFAULT_STRENGTH,
+    build_watermark_overlay_rgba,
+    derive_key_schedule,
+    extract_soft_margins_with_geometric_recovery,
+)
 from watermark_engine.exceptions import (
     InvalidPDFError,
     InvalidPayloadError,
@@ -63,9 +68,12 @@ __all__ = [
     "WatermarkExtractError",
     "WatermarkExtractionResult",
     "WatermarkPayload",
+    "build_watermark_overlay_rgba",
     "create_watermark_payload",
+    "derive_key_schedule",
     "embed_watermark",
     "embed_watermark_bytes",
+    "extract_soft_margins_with_geometric_recovery",
     "extract_watermark",
     "extract_watermark_bytes",
     "parse_payload",

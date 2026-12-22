@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pymupdf
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from backend.app.api.routes.ledger import get_ledger_client_factory
 from backend.app.core.config import Settings
@@ -21,8 +21,10 @@ from backend.app.db.init_db import init_db
 from backend.app.db.session import build_engine, create_session_factory, get_db
 from backend.app.main import create_app
 from backend.app.models.distribution import DocumentDistribution
+from backend.app.models.document import Document
 from backend.app.models.investigation import InvestigationReport
 from backend.app.models.provenance import ProvenanceEventRecord
+from backend.app.models.recipient import Recipient
 from backend.app.schemas.investigation import verify_attribution_report_hash
 from crypto_engine.signatures import generate_signing_keypair
 from desktop.app.config import DesktopConfig
@@ -54,7 +56,29 @@ def _request(app, method: str, url: str, **kwargs) -> httpx.Response:
     async def _run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            return await client.request(method, url, **kwargs)
+            headers = dict(kwargs.pop("headers", {}) or {})
+            if "Authorization" not in headers and not url.startswith("/api/auth/"):
+                role_key = "investigator" if url.startswith("/api/investigations") else "admin"
+                tokens = getattr(app.state, "_test_role_tokens", None)
+                if tokens is None:
+                    tokens = {}
+                    app.state._test_role_tokens = tokens
+                token = tokens.get(role_key)
+                if not token:
+                    password = (
+                        "veritas-investigator-local"
+                        if role_key == "investigator"
+                        else "veritas-admin-local"
+                    )
+                    login_resp = await client.post(
+                        "/api/auth/login",
+                        json={"username": role_key, "password": password},
+                    )
+                    assert login_resp.status_code == 200, login_resp.text
+                    token = login_resp.json()["access_token"]
+                    tokens[role_key] = token
+                headers["Authorization"] = f"Bearer {token}"
+            return await client.request(method, url, headers=headers, **kwargs)
 
     return asyncio.run(_run())
 
@@ -663,5 +687,114 @@ def test_pending_event_signature_failures_ambiguous_match_and_ledger_failures(
         )
         assert r_amb.status_code == 200
         assert r_amb.json()["overall_attribution_status"] == "AMBIGUOUS_MATCH"
+    finally:
+        engine.dispose()
+
+
+def test_ledger_first_attribution_recovery_after_sqlite_clear(tmp_path: Path) -> None:
+    """Recover ATTRIBUTION_VERIFIED directly from 4-validator blocks when SQLite rows are cleared."""
+    (
+        app,
+        session_factory,
+        engine,
+        genesis,
+        _validators_dir,
+        offline_endpoints,
+        alice_mgr,
+        alice_id,
+        doc_id,
+        pkg_path,
+    ) = _setup_attribution_env(tmp_path)
+    try:
+        res = decrypt_verified_package(inspect_and_load_package(pkg_path), alice_mgr)
+        leaked_pdf = save_verified_pdf(res, tmp_path / "ledger_recovery_leak.pdf").read_bytes()
+        assert res.signed_provenance is not None
+
+        # Verify selectable text preserved through decryption & forensic watermarking
+        leaked_doc = pymupdf.open(stream=leaked_pdf, filetype="pdf")
+        try:
+            assert "VERITAS Attribution Forensic Document" in leaked_doc[0].get_text()
+        finally:
+            leaked_doc.close()
+
+        assert _request(app, "POST", "/api/provenance", json=res.signed_provenance.to_dict()).status_code == 201
+        assert _request(app, "POST", "/api/ledger/anchor").status_code == 200
+
+        # 1. Remove ProvenanceEventRecord from SQLite while recipient/document remain
+        with session_factory() as db:
+            db.execute(delete(ProvenanceEventRecord))
+            db.commit()
+
+        r_partial = _request(
+            app,
+            "POST",
+            "/api/investigations/attribute",
+            files={"file": ("recovered_partial.pdf", leaked_pdf, "application/pdf")},
+        )
+        assert r_partial.status_code == 200
+        partial_data = r_partial.json()
+        assert partial_data["overall_attribution_status"] == "ATTRIBUTION_VERIFIED"
+        assert partial_data["recipient_id"] == alice_id
+        assert partial_data["document_id"] == doc_id
+        assert partial_data["event_id"] == res.provenance_event_id
+        assert partial_data["provenance_signature_status"] == "VERIFIED"
+        assert partial_data["ledger_inclusion_status"] == "VERIFIED"
+        assert partial_data["chain_verification_status"] == "VERIFIED"
+        assert partial_data["block_height"] == 1
+        assert verify_attribution_report_hash(partial_data)
+
+        # 2. Wipe distributions, documents, and recipients too (simulating rebuilt/empty SQLite)
+        with session_factory() as db:
+            db.execute(delete(DocumentDistribution))
+            db.execute(delete(Document))
+            db.execute(delete(Recipient))
+            db.commit()
+
+        r_full = _request(
+            app,
+            "POST",
+            "/api/investigations/attribute",
+            files={"file": ("recovered_full.pdf", leaked_pdf, "application/pdf")},
+        )
+        assert r_full.status_code == 200
+        full_data = r_full.json()
+        assert full_data["overall_attribution_status"] == "ATTRIBUTION_VERIFIED"
+        assert full_data["recipient_id"] == alice_id
+        assert full_data["document_id"] == doc_id
+        assert full_data["event_id"] == res.provenance_event_id
+        assert full_data["block_height"] == 1
+        assert any(
+            chk["step"] == "provenance_lookup" and chk["status"] == "RECOVERED_FROM_LEDGER"
+            for chk in full_data["evidence_checks"]
+        )
+        assert verify_attribution_report_hash(full_data)
+
+        # 3. Genuine unknown watermark stays WATERMARK_FOUND_NO_EVENT after scanning blocks
+        unknown_wm_pdf, _ = embed_watermark_bytes(_make_pdf_bytes("Unknown Recovered Scan"), create_watermark_payload())
+        r_unknown = _request(
+            app,
+            "POST",
+            "/api/investigations/attribute",
+            files={"file": ("unknown_wm.pdf", unknown_wm_pdf, "application/pdf")},
+        )
+        assert r_unknown.status_code == 200
+        assert r_unknown.json()["overall_attribution_status"] == "WATERMARK_FOUND_NO_EVENT"
+        assert r_unknown.json()["recipient_id"] is None
+
+        # 4. Quorum outage during fallback reports LEDGER_UNAVAILABLE cleanly
+        offline_endpoints.update(
+            {
+                genesis.get_validator("validator-3").endpoint_url,
+                genesis.get_validator("validator-4").endpoint_url,
+            }
+        )
+        r_unavail = _request(
+            app,
+            "POST",
+            "/api/investigations/attribute",
+            files={"file": ("recovered_outage.pdf", leaked_pdf, "application/pdf")},
+        )
+        assert r_unavail.status_code == 200
+        assert r_unavail.json()["overall_attribution_status"] == "LEDGER_UNAVAILABLE"
     finally:
         engine.dispose()

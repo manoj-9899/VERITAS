@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
+from backend.app.core.auth import require_role
 from backend.app.db.session import get_db
 from backend.app.schemas.provenance import (
     LedgerStatus,
@@ -16,7 +17,11 @@ from backend.app.schemas.provenance import (
 )
 from backend.app.services import provenance_service
 
-router = APIRouter(prefix="/provenance", tags=["Provenance"])
+router = APIRouter(
+    prefix="/provenance",
+    tags=["Provenance"],
+    dependencies=[Depends(require_role("administrator"))],
+)
 
 
 @router.post(

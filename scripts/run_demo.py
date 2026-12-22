@@ -149,11 +149,17 @@ def _zip_encrypted_sha256_and_envelope(zip_bytes: bytes) -> tuple[str, dict]:
     return hash_document_bytes(encrypted_bytes), envelope
 
 
+def _login_headers(client: httpx.Client, username: str, password: str) -> dict[str, str]:
+    resp = client.post("/api/auth/login", json={"username": username, "password": password})
+    resp.raise_for_status()
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
 def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = True) -> None:
     client = httpx.Client(base_url=api_base, timeout=30.0)
     try:
         # ------------------------------------------------------------------ A
-        _banner("A", "Verify backend, cryptographic engine, and 4-validator quorum health")
+        _banner("A", "Verify backend, authentication, and 4-validator quorum health")
         health = client.get("/api/system/health")
         health.raise_for_status()
         h_json = health.json()
@@ -161,7 +167,19 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         info = client.get("/api/system/info")
         info.raise_for_status()
-        validators_resp = client.get("/api/ledger/validators")
+
+        admin_headers = _login_headers(
+            client,
+            os.getenv("VERITAS_ADMIN_USERNAME", "admin"),
+            os.getenv("VERITAS_ADMIN_PASSWORD", "veritas-admin-local"),
+        )
+        inv_headers = _login_headers(
+            client,
+            os.getenv("VERITAS_INVESTIGATOR_USERNAME", "investigator"),
+            os.getenv("VERITAS_INVESTIGATOR_PASSWORD", "veritas-investigator-local"),
+        )
+
+        validators_resp = client.get("/api/ledger/validators", headers=admin_headers)
         validators_resp.raise_for_status()
         v_json = validators_resp.json()
         print(
@@ -193,6 +211,7 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         r_alice = client.post(
             "/api/recipients",
+            headers=admin_headers,
             json={
                 "recipient_code": f"DEMO-ALICE-{suffix}",
                 "full_name": "Demo Alice",
@@ -206,6 +225,7 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         r_bob = client.post(
             "/api/recipients",
+            headers=admin_headers,
             json={
                 "recipient_code": f"DEMO-BOB-{suffix}",
                 "full_name": "Demo Bob",
@@ -228,6 +248,7 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         upload = client.post(
             "/api/documents",
+            headers=admin_headers,
             files={"file": ("veritas_demo_brief.pdf", clean_pdf_bytes, "application/pdf")},
             data={
                 "title": f"VERITAS Demo Brief {suffix}",
@@ -239,9 +260,15 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
         doc_detail = upload.json()
         doc_id = doc_detail["id"]
 
-        pkg_alice_resp = client.get(f"/api/documents/{doc_id}/distributions/{alice_id}/package")
+        pkg_alice_resp = client.get(
+            f"/api/documents/{doc_id}/distributions/{alice_id}/package",
+            headers=admin_headers,
+        )
         pkg_alice_resp.raise_for_status()
-        pkg_bob_resp = client.get(f"/api/documents/{doc_id}/distributions/{bob_id}/package")
+        pkg_bob_resp = client.get(
+            f"/api/documents/{doc_id}/distributions/{bob_id}/package",
+            headers=admin_headers,
+        )
         pkg_bob_resp.raise_for_status()
 
         alice_zip_path = work_dir / "alice_package.zip"
@@ -272,7 +299,11 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         # ------------------------------------------------------------------ E
         _banner("E", "Submit Alice's ML-DSA-65 signed DECRYPTION_PROVENANCE event")
-        prov_a = client.post("/api/provenance", json=res_alice.signed_provenance.to_dict())
+        prov_a = client.post(
+            "/api/provenance",
+            headers=admin_headers,
+            json=res_alice.signed_provenance.to_dict(),
+        )
         prov_a.raise_for_status()
         prov_a_json = prov_a.json()
         assert prov_a_json["verified_by_server"] is True
@@ -284,7 +315,11 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         # ------------------------------------------------------------------ F
         _banner("F", "Anchor Alice's provenance across 4-validator cluster (3-of-4 quorum)")
-        anchor_a = client.post("/api/ledger/anchor", json={"event_ids": [prov_a_json["event_id"]]})
+        anchor_a = client.post(
+            "/api/ledger/anchor",
+            headers=admin_headers,
+            json={"event_ids": [prov_a_json["event_id"]]},
+        )
         anchor_a.raise_for_status()
         anchor_a_json = anchor_a.json()
         assert anchor_a_json["events_anchored"] == 1
@@ -299,6 +334,7 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
         _banner("G", "Investigator attributes Alice's suspected leaked PDF -> ATTRIBUTION_VERIFIED")
         attr_a = client.post(
             "/api/investigations/attribute",
+            headers=inv_headers,
             files={"file": ("alice_leaked.pdf", alice_leaked_pdf.read_bytes(), "application/pdf")},
         )
         attr_a.raise_for_status()
@@ -318,6 +354,7 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
         _banner("H", "Negative attribution test on unwatermarked original PDF -> WATERMARK_NOT_FOUND")
         attr_clean = client.post(
             "/api/investigations/attribute",
+            headers=inv_headers,
             files={"file": ("clean_sample.pdf", clean_pdf_bytes, "application/pdf")},
         )
         attr_clean.raise_for_status()
@@ -334,19 +371,28 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
         assert res_bob.signed_provenance is not None
         bob_leaked_pdf = save_verified_pdf(res_bob, work_dir / "bob_decrypted_leaked.pdf")
 
-        prov_b = client.post("/api/provenance", json=res_bob.signed_provenance.to_dict())
+        prov_b = client.post(
+            "/api/provenance",
+            headers=admin_headers,
+            json=res_bob.signed_provenance.to_dict(),
+        )
         prov_b.raise_for_status()
         prov_b_json = prov_b.json()
 
         attr_b_pending = client.post(
             "/api/investigations/attribute",
+            headers=inv_headers,
             files={"file": ("bob_leaked.pdf", bob_leaked_pdf.read_bytes(), "application/pdf")},
         )
         attr_b_pending.raise_for_status()
         assert attr_b_pending.json()["overall_attribution_status"] == "EVENT_NOT_ANCHORED"
         print("Unanchored Bob PDF -> EVENT_NOT_ANCHORED (refuses unanchored claim cleanly)")
 
-        anchor_b = client.post("/api/ledger/anchor", json={"event_ids": [prov_b_json["event_id"]]})
+        anchor_b = client.post(
+            "/api/ledger/anchor",
+            headers=admin_headers,
+            json={"event_ids": [prov_b_json["event_id"]]},
+        )
         anchor_b.raise_for_status()
         anchor_b_json = anchor_b.json()
         print(
@@ -356,6 +402,7 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         attr_b_final = client.post(
             "/api/investigations/attribute",
+            headers=inv_headers,
             files={"file": ("bob_leaked.pdf", bob_leaked_pdf.read_bytes(), "application/pdf")},
         )
         attr_b_final.raise_for_status()
@@ -369,23 +416,29 @@ def _run_workflow(api_base: str, work_dir: Path, *, expected_validators: bool = 
 
         # ------------------------------------------------------------------ J
         _banner("J", "Verify full ledger integrity, evidence report hash, and PDF report export")
-        verify_resp = client.get("/api/ledger/verify")
+        verify_resp = client.get("/api/ledger/verify", headers=inv_headers)
         verify_resp.raise_for_status()
         verify_json = verify_resp.json()
         assert verify_json["valid"] is True, verify_json
         assert verify_json["conflict_detected"] is False, verify_json
 
-        status_resp = client.get("/api/ledger/status")
+        status_resp = client.get("/api/ledger/status", headers=inv_headers)
         status_resp.raise_for_status()
         status_json = status_resp.json()
         assert status_json["committed_height"] >= 2
 
-        evidence_resp = client.get(f"/api/investigations/{report_a['report_id']}/evidence")
+        evidence_resp = client.get(
+            f"/api/investigations/{report_a['report_id']}/evidence",
+            headers=inv_headers,
+        )
         evidence_resp.raise_for_status()
         evidence_json = evidence_resp.json()
         assert evidence_json["report_hash_valid"] is True
 
-        pdf_export = client.get(f"/api/investigations/{report_a['report_id']}/export/pdf")
+        pdf_export = client.get(
+            f"/api/investigations/{report_a['report_id']}/export/pdf",
+            headers=inv_headers,
+        )
         pdf_export.raise_for_status()
         assert pdf_export.content.startswith(b"%PDF-")
 

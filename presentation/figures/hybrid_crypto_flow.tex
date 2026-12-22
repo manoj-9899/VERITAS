@@ -1,0 +1,18 @@
+% Slide 9 Diagram — Single-Ciphertext AES-256-GCM + Separate ML-KEM-768 Envelopes
+\begin{tikzpicture}
+  \node[veritas accent node, minimum width=26mm, minimum height=11mm] (pdf) at (0, 0)
+    {\textbf{1 Secret PDF}\\\fontsize{6.5}{7.8}\selectfont Plaintext in RAM};
+
+  \node[veritas node, fill=veritasSurfaceAlt, minimum width=32mm, minimum height=13mm] (aes) at (38mm, 0)
+    {\textbf{AES-256-GCM}\\\fontsize{6.5}{7.8}\selectfont Encrypted Once\\\fontsize{6.5}{7.8}\selectfont + \texttt{SHA-256} Digests};
+
+  \node[veritas node, draw=veritasInfo, fill=veritasInfoSubtle, minimum width=46mm, minimum height=10.5mm] (alice) at (92mm, 9mm)
+    {\textbf{\color{veritasInfo}Alice's \texttt{.zip} Package}\\\fontsize{6.5}{7.8}\selectfont Shared \texttt{.enc} + Alice \texttt{ML-KEM-768} Key};
+
+  \node[veritas node, draw=veritasWarning, fill=veritasWarningSubtle, minimum width=46mm, minimum height=10.5mm] (bob) at (92mm, -9mm)
+    {\textbf{\color{veritasWarning}Bob's \texttt{.zip} Package}\\\fontsize{6.5}{7.8}\selectfont Shared \texttt{.enc} + Bob \texttt{ML-KEM-768} Key};
+
+  \draw[veritas arrow] (pdf) -- (aes);
+  \draw[veritas arrow] (aes.east) -- ++(4mm,0) |- (alice.west);
+  \draw[veritas arrow] (aes.east) -- ++(4mm,0) |- (bob.west);
+\end{tikzpicture}

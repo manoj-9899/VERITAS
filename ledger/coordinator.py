@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import ssl
 from typing import Any, Callable, Iterator
 
 import httpx
@@ -12,8 +13,10 @@ from ledger.exceptions import (
     LedgerError,
     ProposalValidationError,
     QuorumError,
+    ValidatorTLSError,
     VoteLockConflictError,
 )
+from ledger.tls import ValidatorMTLSConfig
 from shared.ledger import (
     QUORUM_THRESHOLD,
     CommittedLedgerBlock,
@@ -31,12 +34,37 @@ from shared.provenance import SignedProvenanceRecord
 ClientFactory = Callable[[str, float], httpx.Client]
 
 
+def _is_tls_failure(exc: BaseException) -> bool:
+    """Walk an exception chain to detect TLS/mTLS handshake or certificate verification failures."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, (ValidatorTLSError, ssl.SSLError)):
+            return True
+        msg = str(cur).lower()
+        if any(
+            token in msg
+            for token in (
+                "certificate verify failed",
+                "ssl",
+                "tls",
+                "tlsv1",
+                "handshake failure",
+                "refusing plain http",
+            )
+        ):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
 def _default_client_factory(endpoint_url: str, timeout_seconds: float) -> httpx.Client:
     return httpx.Client(base_url=endpoint_url, timeout=timeout_seconds)
 
 
 class LedgerCoordinator:
-    """Stateless localhost HTTP coordinator across the 4 independent validator nodes.
+    """Stateless HTTP/mTLS coordinator across the 4 independent validator nodes.
 
     Never possesses any validator private key and never signs validator votes.
     """
@@ -47,14 +75,33 @@ class LedgerCoordinator:
         *,
         timeout_seconds: float = 5.0,
         client_factory: ClientFactory | None = None,
+        mtls_config: ValidatorMTLSConfig | None = None,
     ) -> None:
         self.genesis_config = genesis_config
         self.timeout_seconds = timeout_seconds
-        self._client_factory = client_factory or _default_client_factory
+        self.mtls_config = mtls_config
+        self._custom_client_factory = client_factory
+        self._ssl_context: ssl.SSLContext | None = None
+        if self.mtls_config is not None and self.mtls_config.enabled:
+            self.mtls_config.validate()
+            self._ssl_context = self.mtls_config.build_client_ssl_context()
 
     @contextmanager
     def _client(self, endpoint_url: str) -> Iterator[httpx.Client]:
-        client = self._client_factory(endpoint_url, self.timeout_seconds)
+        if self._custom_client_factory is not None:
+            client = self._custom_client_factory(endpoint_url, self.timeout_seconds)
+        elif self._ssl_context is not None:
+            if not endpoint_url.lower().startswith("https://"):
+                raise ValidatorTLSError(
+                    f"Refusing plain HTTP validator endpoint {endpoint_url!r} when mTLS is enforced."
+                )
+            client = httpx.Client(
+                base_url=endpoint_url,
+                timeout=self.timeout_seconds,
+                verify=self._ssl_context,
+            )
+        else:
+            client = _default_client_factory(endpoint_url, self.timeout_seconds)
         try:
             yield client
         finally:
@@ -97,13 +144,15 @@ class LedgerCoordinator:
                     }
                 )
             except Exception as exc:
+                tls_failed = _is_tls_failure(exc)
                 results.append(
                     {
                         "validator_id": entry.validator_id,
                         "endpoint_url": entry.endpoint_url,
                         "expected_fingerprint": entry.dsa_key_fingerprint,
                         "reachable": False,
-                        "status": "unreachable",
+                        "tls_verification_failed": tls_failed,
+                        "status": "tls_verification_failed" if tls_failed else "unreachable",
                         "error": str(exc),
                         "height": None,
                         "tip_hash": None,
@@ -115,6 +164,7 @@ class LedgerCoordinator:
         """Inspect tips on all 4 nodes, detect fork conflicts, and catch up lagging nodes."""
         tips: dict[str, dict[str, Any]] = {}
         offline: list[str] = []
+        tls_failures: dict[str, str] = {}
 
         for entry in self.genesis_config.validators:
             try:
@@ -134,10 +184,17 @@ class LedgerCoordinator:
                     offline.append(entry.validator_id)
             except ChainConflictError:
                 raise
-            except Exception:
+            except Exception as exc:
+                if _is_tls_failure(exc):
+                    tls_failures[entry.validator_id] = str(exc)
                 offline.append(entry.validator_id)
 
         if len(tips) < self.genesis_config.quorum_threshold:
+            if tls_failures and len(tips) + len(tls_failures) >= self.genesis_config.quorum_threshold:
+                raise ValidatorTLSError(
+                    f"mTLS/TLS peer verification failed against validator(s) {sorted(tls_failures)}: "
+                    f"{tls_failures}"
+                )
             raise QuorumError(
                 f"Only {len(tips)} of {self.genesis_config.validator_count} validators are reachable; "
                 f"at least {self.genesis_config.quorum_threshold} required for quorum."
@@ -282,6 +339,7 @@ class LedgerCoordinator:
 
         collected_votes: dict[str, ValidatorVote] = {}
         vote_errors: dict[str, str] = {}
+        tls_vote_errors: dict[str, str] = {}
 
         for entry in self.genesis_config.validators:
             try:
@@ -303,8 +361,15 @@ class LedgerCoordinator:
                 collected_votes[entry.validator_id] = vote
             except (LedgerValidationError, Exception) as exc:
                 vote_errors[entry.validator_id] = str(exc)
+                if _is_tls_failure(exc):
+                    tls_vote_errors[entry.validator_id] = str(exc)
 
         if len(collected_votes) < QUORUM_THRESHOLD:
+            if tls_vote_errors:
+                raise ValidatorTLSError(
+                    f"mTLS/TLS peer verification prevented quorum at height {proposal_height}: "
+                    f"{tls_vote_errors}"
+                )
             raise QuorumError(
                 f"Failed to reach {QUORUM_THRESHOLD}-of-{self.genesis_config.validator_count} quorum "
                 f"at height {proposal_height}: collected {len(collected_votes)} valid votes; errors={vote_errors}"
@@ -383,6 +448,7 @@ class LedgerCoordinator:
         """Run `/chain/verify` on all 4 validators and verify cluster consistency."""
         per_node: list[dict[str, Any]] = []
         tampered_or_invalid: list[str] = []
+        tls_failed_validators: list[str] = []
         reachable_tips: dict[tuple[int, str], list[str]] = {}
         offline: list[str] = []
 
@@ -406,12 +472,17 @@ class LedgerCoordinator:
                         }
                     )
             except Exception as exc:
-                offline.append(entry.validator_id)
+                tls_failed = _is_tls_failure(exc)
+                if tls_failed:
+                    tls_failed_validators.append(entry.validator_id)
+                else:
+                    offline.append(entry.validator_id)
                 per_node.append(
                     {
                         "valid": False,
                         "validator_id": entry.validator_id,
-                        "status": "unreachable",
+                        "status": "tls_verification_failed" if tls_failed else "unreachable",
+                        "tls_verification_failed": tls_failed,
                         "detail": str(exc),
                     }
                 )
@@ -438,6 +509,7 @@ class LedgerCoordinator:
             "valid": cluster_valid,
             "conflict_detected": conflict_detected,
             "tampered_validators": tampered_or_invalid,
+            "tls_failed_validators": tls_failed_validators,
             "unreachable_validators": offline,
             "reachable_verified_count": len(max_h_per_node),
             "quorum_threshold": self.genesis_config.quorum_threshold,

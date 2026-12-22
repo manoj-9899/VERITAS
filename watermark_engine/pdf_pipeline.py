@@ -13,8 +13,10 @@ import pymupdf
 
 from watermark_engine.dct import (
     DEFAULT_STRENGTH,
+    build_watermark_overlay_rgba,
     embed_bits_into_image,
     extract_soft_margins_from_image,
+    extract_soft_margins_with_geometric_recovery,
 )
 from watermark_engine.ecc import (
     CODED_BIT_COUNT,
@@ -51,6 +53,8 @@ class EmbedReport:
     strength: float
     watermark_id_hex: str
     payload_version: int
+    preserved_vector_pages: int = 0
+    raster_fallback_pages: int = 0
 
 
 def _validate_opened_doc(
@@ -152,6 +156,22 @@ def _render_page_bgr(
     return _pixmap_to_bgr(pix)
 
 
+def _page_overlay_agreement(
+    page: pymupdf.Page,
+    coded_bits: np.ndarray,
+    *,
+    dpi: int,
+    max_page_pixels: int,
+    carrier_auth_key: bytes | None,
+) -> float:
+    verify_bgr = _render_page_bgr(page, dpi=dpi, max_page_pixels=max_page_pixels)
+    margins, _, _, _ = extract_soft_margins_from_image(
+        verify_bgr, coded_bits.size, auth_key=carrier_auth_key
+    )
+    decoded_bits = (margins >= 0.0).astype(np.uint8)
+    return float(np.mean(decoded_bits == coded_bits))
+
+
 def _embed_into_new_doc(
     src_doc: pymupdf.Document,
     validated_payload: WatermarkPayload,
@@ -159,25 +179,94 @@ def _embed_into_new_doc(
     strength: float,
     dpi: int,
     max_page_pixels: int,
-) -> tuple[pymupdf.Document, int]:
+    preserve_vectors: bool = True,
+    carrier_auth_key: bytes | None = None,
+) -> tuple[pymupdf.Document, int, int, int]:
     coded_bits = encode_payload_bits(serialize_payload(validated_payload))
     out_doc = pymupdf.open()
     pages_processed = 0
+    preserved_vector_pages = 0
+    raster_fallback_pages = 0
 
     try:
-        for page in src_doc:
-            bgr = _render_page_bgr(page, dpi=dpi, max_page_pixels=max_page_pixels)
-            watermarked_bgr = embed_bits_into_image(bgr, coded_bits, strength=strength)
+        if preserve_vectors:
+            out_doc.insert_pdf(src_doc)
+            for idx in range(out_doc.page_count):
+                page = out_doc[idx]
+                bgr = _render_page_bgr(page, dpi=dpi, max_page_pixels=max_page_pixels)
+                overlay_applied = False
+                try:
+                    rgba_overlay = build_watermark_overlay_rgba(
+                        bgr,
+                        coded_bits,
+                        strength=strength,
+                        auth_key=carrier_auth_key,
+                    )
+                    ok, overlay_buf = cv2.imencode(".png", rgba_overlay)
+                    if ok:
+                        page.wrap_contents()
+                        page.insert_image(
+                            page.rect,
+                            stream=overlay_buf.tobytes(),
+                            keep_proportion=False,
+                            overlay=True,
+                        )
+                        agree = _page_overlay_agreement(
+                            page,
+                            coded_bits,
+                            dpi=dpi,
+                            max_page_pixels=max_page_pixels,
+                            carrier_auth_key=carrier_auth_key,
+                        )
+                        if agree >= 0.90:
+                            overlay_applied = True
+                except WatermarkEmbedError:
+                    raise
+                except Exception:
+                    overlay_applied = False
 
-            ok, png_buf = cv2.imencode(".png", watermarked_bgr)
-            if not ok:
-                raise WatermarkEmbedError("Failed to encode watermarked page raster.")
+                if overlay_applied:
+                    preserved_vector_pages += 1
+                else:
+                    # Explicit fallback to full-page raster replacement if overlay cannot embed cleanly
+                    watermarked_bgr = embed_bits_into_image(
+                        bgr,
+                        coded_bits,
+                        strength=strength,
+                        auth_key=carrier_auth_key,
+                    )
+                    ok, png_buf = cv2.imencode(".png", watermarked_bgr)
+                    if not ok:
+                        raise WatermarkEmbedError("Failed to encode watermarked page raster.")
+                    rect = page.rect
+                    out_doc.delete_page(idx)
+                    fallback_page = out_doc.new_page(pno=idx, width=rect.width, height=rect.height)
+                    fallback_page.insert_image(
+                        fallback_page.rect, stream=png_buf.tobytes(), keep_proportion=False
+                    )
+                    raster_fallback_pages += 1
+                pages_processed += 1
+        else:
+            for page in src_doc:
+                bgr = _render_page_bgr(page, dpi=dpi, max_page_pixels=max_page_pixels)
+                watermarked_bgr = embed_bits_into_image(
+                    bgr,
+                    coded_bits,
+                    strength=strength,
+                    auth_key=carrier_auth_key,
+                )
+                ok, png_buf = cv2.imencode(".png", watermarked_bgr)
+                if not ok:
+                    raise WatermarkEmbedError("Failed to encode watermarked page raster.")
+                rect = page.rect
+                new_page = out_doc.new_page(width=rect.width, height=rect.height)
+                new_page.insert_image(
+                    new_page.rect, stream=png_buf.tobytes(), keep_proportion=False
+                )
+                raster_fallback_pages += 1
+                pages_processed += 1
 
-            rect = page.rect
-            new_page = out_doc.new_page(width=rect.width, height=rect.height)
-            new_page.insert_image(new_page.rect, stream=png_buf.tobytes(), keep_proportion=False)
-            pages_processed += 1
-        return out_doc, pages_processed
+        return out_doc, pages_processed, preserved_vector_pages, raster_fallback_pages
     except Exception:
         if not out_doc.is_closed:
             out_doc.close()
@@ -193,6 +282,8 @@ def embed_watermark_bytes(
     max_pdf_bytes: int = DEFAULT_MAX_PDF_BYTES,
     max_pages: int = DEFAULT_MAX_PAGES,
     max_page_pixels: int = DEFAULT_MAX_PAGE_PIXELS,
+    preserve_vectors: bool = True,
+    carrier_auth_key: bytes | None = None,
 ) -> tuple[bytes, EmbedReport]:
     """Embed an invisible forensic watermark into in-memory PDF bytes (never writes disk)."""
     if dpi <= 0:
@@ -204,12 +295,19 @@ def embed_watermark_bytes(
     )
     out_doc: pymupdf.Document | None = None
     try:
-        out_doc, pages_processed = _embed_into_new_doc(
+        (
+            out_doc,
+            pages_processed,
+            preserved_vector_pages,
+            raster_fallback_pages,
+        ) = _embed_into_new_doc(
             src_doc,
             validated_payload,
             strength=strength,
             dpi=dpi,
             max_page_pixels=max_page_pixels,
+            preserve_vectors=preserve_vectors,
+            carrier_auth_key=carrier_auth_key,
         )
         out_bytes = out_doc.tobytes(deflate=True)
         return out_bytes, EmbedReport(
@@ -219,6 +317,8 @@ def embed_watermark_bytes(
             strength=strength,
             watermark_id_hex=validated_payload.watermark_id_hex,
             payload_version=validated_payload.version,
+            preserved_vector_pages=preserved_vector_pages,
+            raster_fallback_pages=raster_fallback_pages,
         )
     finally:
         src_doc.close()
@@ -236,6 +336,8 @@ def embed_watermark(
     max_pdf_bytes: int = DEFAULT_MAX_PDF_BYTES,
     max_pages: int = DEFAULT_MAX_PAGES,
     max_page_pixels: int = DEFAULT_MAX_PAGE_PIXELS,
+    preserve_vectors: bool = True,
+    carrier_auth_key: bytes | None = None,
 ) -> EmbedReport:
     """Embed an invisible session watermark into every page of a PDF and write atomically."""
     in_path = Path(input_pdf).resolve()
@@ -259,12 +361,19 @@ def embed_watermark(
 
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_doc, pages_processed = _embed_into_new_doc(
+        (
+            out_doc,
+            pages_processed,
+            preserved_vector_pages,
+            raster_fallback_pages,
+        ) = _embed_into_new_doc(
             src_doc,
             validated_payload,
             strength=strength,
             dpi=dpi,
             max_page_pixels=max_page_pixels,
+            preserve_vectors=preserve_vectors,
+            carrier_auth_key=carrier_auth_key,
         )
         out_doc.save(str(tmp_path), deflate=True)
         out_doc.close()
@@ -277,6 +386,8 @@ def embed_watermark(
             strength=strength,
             watermark_id_hex=validated_payload.watermark_id_hex,
             payload_version=validated_payload.version,
+            preserved_vector_pages=preserved_vector_pages,
+            raster_fallback_pages=raster_fallback_pages,
         )
     except Exception:
         if tmp_path.exists():
@@ -291,28 +402,16 @@ def embed_watermark(
             out_doc.close()
 
 
-def _extract_from_rendered_pages(
-    pages_bgr: list[np.ndarray],
+def _evaluate_margins_bundle(
+    margins_acc: np.ndarray,
+    pos_acc: np.ndarray,
+    tot_acc: np.ndarray,
+    total_blocks_acc: int,
     *,
-    coded_bit_count: int,
+    pages_analyzed: int,
     auth_key: bytes | None,
     require_auth: bool,
 ) -> WatermarkExtractionResult:
-    margins_acc = np.zeros(coded_bit_count, dtype=np.float64)
-    pos_acc = np.zeros(coded_bit_count, dtype=np.float64)
-    tot_acc = np.zeros(coded_bit_count, dtype=np.float64)
-    total_blocks_acc = 0
-
-    for bgr in pages_bgr:
-        margins, pos_votes, tot_votes, page_blocks = extract_soft_margins_from_image(
-            bgr, coded_bit_count
-        )
-        margins_acc += margins
-        pos_acc += pos_votes
-        tot_acc += tot_votes
-        total_blocks_acc += page_blocks
-
-    pages_analyzed = len(pages_bgr)
     total_votes = float(np.sum(tot_acc))
     if total_votes == 0.0 or total_blocks_acc == 0:
         return WatermarkExtractionResult(
@@ -345,6 +444,66 @@ def _extract_from_rendered_pages(
     )
 
 
+def _extract_from_rendered_pages(
+    pages_bgr: list[np.ndarray],
+    *,
+    coded_bit_count: int,
+    auth_key: bytes | None,
+    require_auth: bool,
+    carrier_auth_key: bytes | None = None,
+    legacy_linear: bool = False,
+    geometric_recovery: bool = False,
+) -> WatermarkExtractionResult:
+    margins_acc = np.zeros(coded_bit_count, dtype=np.float64)
+    pos_acc = np.zeros(coded_bit_count, dtype=np.float64)
+    tot_acc = np.zeros(coded_bit_count, dtype=np.float64)
+    total_blocks_acc = 0
+
+    def _accept_candidate(m: np.ndarray, p: np.ndarray, t: np.ndarray, n_blk: int) -> bool:
+        ev = _evaluate_margins_bundle(
+            m,
+            p,
+            t,
+            n_blk,
+            pages_analyzed=1,
+            auth_key=auth_key,
+            require_auth=require_auth,
+        )
+        return ev.status in ("EXTRACTED", "AUTH_FAILED", "UNSUPPORTED_VERSION")
+
+    for bgr in pages_bgr:
+        if geometric_recovery:
+            margins, pos_votes, tot_votes, page_blocks, _ = (
+                extract_soft_margins_with_geometric_recovery(
+                    bgr,
+                    coded_bit_count,
+                    auth_key=carrier_auth_key,
+                    candidate_accept_fn=_accept_candidate,
+                )
+            )
+        else:
+            margins, pos_votes, tot_votes, page_blocks = extract_soft_margins_from_image(
+                bgr,
+                coded_bit_count,
+                auth_key=carrier_auth_key,
+                legacy_linear=legacy_linear,
+            )
+        margins_acc += margins
+        pos_acc += pos_votes
+        tot_acc += tot_votes
+        total_blocks_acc += page_blocks
+
+    return _evaluate_margins_bundle(
+        margins_acc,
+        pos_acc,
+        tot_acc,
+        total_blocks_acc,
+        pages_analyzed=len(pages_bgr),
+        auth_key=auth_key,
+        require_auth=require_auth,
+    )
+
+
 def _extract_from_doc(
     doc: pymupdf.Document,
     *,
@@ -353,6 +512,7 @@ def _extract_from_doc(
     dpi: int,
     max_page_pixels: int,
     allow_legacy_v1: bool,
+    carrier_auth_key: bytes | None = None,
 ) -> WatermarkExtractionResult:
     pages_bgr: list[np.ndarray] = []
     try:
@@ -363,27 +523,67 @@ def _extract_from_doc(
     finally:
         doc.close()
 
-    # Check current v2 (560-bit) format first
+    # 1. Fast path: current v2 (560-bit) 2D-tiled format without geometric warp
     v2_result = _extract_from_rendered_pages(
         pages_bgr,
         coded_bit_count=CODED_BIT_COUNT,
         auth_key=auth_key,
         require_auth=require_auth,
+        carrier_auth_key=carrier_auth_key,
+        legacy_linear=False,
+        geometric_recovery=False,
     )
     if v2_result.status in ("EXTRACTED", "AUTH_FAILED", "UNSUPPORTED_VERSION"):
         return v2_result
 
-    # Version-aware fallback for legacy v1 (448-bit) watermarks
-    if allow_legacy_v1:
-        v1_result = _extract_from_rendered_pages(
+    # 2. Geometric synchronization recovery (crop offset, quadrant rotation, minor skew, scaling)
+    v2_geom = _extract_from_rendered_pages(
+        pages_bgr,
+        coded_bit_count=CODED_BIT_COUNT,
+        auth_key=auth_key,
+        require_auth=require_auth,
+        carrier_auth_key=carrier_auth_key,
+        legacy_linear=False,
+        geometric_recovery=True,
+    )
+    if v2_geom.status in ("EXTRACTED", "AUTH_FAILED", "UNSUPPORTED_VERSION"):
+        return v2_geom
+
+    # 3. Legacy 1D linear layout compatibility (v2 560-bit & legacy v1 448-bit)
+    if carrier_auth_key is None:
+        v2_legacy = _extract_from_rendered_pages(
             pages_bgr,
-            coded_bit_count=CODED_BIT_COUNT_V1,
+            coded_bit_count=CODED_BIT_COUNT,
             auth_key=auth_key,
             require_auth=require_auth,
+            legacy_linear=True,
         )
-        if v1_result.status in ("EXTRACTED", "AUTH_FAILED", "UNSUPPORTED_VERSION"):
-            return v1_result
+        if v2_legacy.status in ("EXTRACTED", "AUTH_FAILED", "UNSUPPORTED_VERSION"):
+            return v2_legacy
 
+    if allow_legacy_v1:
+        v1_passes = (
+            ((False, False), (True, False), (False, True))
+            if v2_geom.status == "CORRUPTED"
+            else ((False, False), (False, True))
+        )
+        for use_geom, use_legacy in v1_passes:
+            if use_legacy and carrier_auth_key is not None:
+                continue
+            v1_result = _extract_from_rendered_pages(
+                pages_bgr,
+                coded_bit_count=CODED_BIT_COUNT_V1,
+                auth_key=auth_key,
+                require_auth=require_auth,
+                carrier_auth_key=carrier_auth_key,
+                legacy_linear=use_legacy,
+                geometric_recovery=use_geom,
+            )
+            if v1_result.status in ("EXTRACTED", "AUTH_FAILED", "UNSUPPORTED_VERSION"):
+                return v1_result
+
+    if v2_geom.status == "CORRUPTED":
+        return v2_geom
     return v2_result
 
 
@@ -397,6 +597,7 @@ def extract_watermark_bytes(
     max_pages: int = DEFAULT_MAX_PAGES,
     max_page_pixels: int = DEFAULT_MAX_PAGE_PIXELS,
     allow_legacy_v1: bool = True,
+    carrier_auth_key: bytes | None = None,
 ) -> WatermarkExtractionResult:
     """Extract and validate a forensic watermark from in-memory PDF bytes."""
     if dpi <= 0:
@@ -412,6 +613,7 @@ def extract_watermark_bytes(
         dpi=dpi,
         max_page_pixels=max_page_pixels,
         allow_legacy_v1=allow_legacy_v1,
+        carrier_auth_key=carrier_auth_key,
     )
 
 
@@ -425,6 +627,7 @@ def extract_watermark(
     max_pages: int = DEFAULT_MAX_PAGES,
     max_page_pixels: int = DEFAULT_MAX_PAGE_PIXELS,
     allow_legacy_v1: bool = True,
+    carrier_auth_key: bytes | None = None,
 ) -> WatermarkExtractionResult:
     """Extract and validate an invisible forensic watermark from a PDF file."""
     if dpi <= 0:
@@ -440,4 +643,5 @@ def extract_watermark(
         dpi=dpi,
         max_page_pixels=max_page_pixels,
         allow_legacy_v1=allow_legacy_v1,
+        carrier_auth_key=carrier_auth_key,
     )

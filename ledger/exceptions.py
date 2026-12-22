@@ -35,3 +35,7 @@ class QuorumError(LedgerError):
 
 class ValidatorUnavailableError(LedgerError):
     """Raised when a validator endpoint cannot be reached or times out."""
+
+
+class ValidatorTLSError(LedgerError):
+    """Raised when validator TLS/mTLS configuration, certificates, or peer verification fails."""

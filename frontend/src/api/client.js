@@ -1,17 +1,94 @@
 import axios from "axios";
 import { ENV } from "../config/env.js";
 
+const AUTH_TOKEN_STORAGE_KEY = "veritas_access_token";
+let inMemoryAuthToken = null;
+let unauthorizedHandler = null;
+
+export function getAuthToken() {
+  if (inMemoryAuthToken) {
+    return inMemoryAuthToken;
+  }
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    try {
+      const stored = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+      if (stored) {
+        inMemoryAuthToken = stored;
+        return stored;
+      }
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }
+  return null;
+}
+
+export function setAuthToken(token) {
+  inMemoryAuthToken = token || null;
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    try {
+      if (token) {
+        window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+      } else {
+        window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }
+}
+
+export function clearAuthToken() {
+  setAuthToken(null);
+}
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === "function" ? handler : null;
+}
+
 /**
- * Central Axios client configured for local VERITAS FastAPI communication.
+ * Central Axios client configured for local VERITAS FastAPI communication
+ * with signed Bearer token support and HttpOnly session cookies.
  */
 export const apiClient = axios.create({
   baseURL: ENV.API_BASE_URL,
   timeout: 5000,
+  withCredentials: true,
   headers: {
     Accept: "application/json",
     "Content-Type": "application/json",
   },
 });
+
+apiClient.interceptors.request.use((config) => {
+  const token = getAuthToken();
+  if (token) {
+    config.headers = config.headers || {};
+    if (!config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
+});
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const reqUrl = String(error?.config?.url || "");
+    const status = error?.response?.status;
+    if (
+      status === 401 &&
+      !reqUrl.includes("/api/auth/login") &&
+      !reqUrl.includes("/api/auth/logout")
+    ) {
+      clearAuthToken();
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 function formatValidationDetails(details) {
   if (!Array.isArray(details) || details.length === 0) {
@@ -62,6 +139,8 @@ export function normalizeApiError(error) {
       status: null,
       isNetworkError: false,
       isCorsError: false,
+      isAuthError: false,
+      isForbiddenError: false,
       isValidationError: false,
       isConflictError: false,
       isServerError: false,
@@ -72,6 +151,42 @@ export function normalizeApiError(error) {
     const httpStatus = error.response.status;
     const serverError = error.response.data?.error;
     const detailSummary = formatValidationDetails(serverError?.details);
+
+    if (httpStatus === 401) {
+      return {
+        message:
+          serverError?.message ||
+          "Authentication required. Sign in to continue.",
+        code: serverError?.code || "UNAUTHORIZED",
+        status: httpStatus,
+        details: serverError?.details ?? null,
+        isNetworkError: false,
+        isCorsError: false,
+        isAuthError: true,
+        isForbiddenError: false,
+        isValidationError: false,
+        isConflictError: false,
+        isServerError: false,
+      };
+    }
+
+    if (httpStatus === 403) {
+      return {
+        message:
+          serverError?.message ||
+          "Your current role does not have permission for this action.",
+        code: serverError?.code || "FORBIDDEN",
+        status: httpStatus,
+        details: serverError?.details ?? null,
+        isNetworkError: false,
+        isCorsError: false,
+        isAuthError: false,
+        isForbiddenError: true,
+        isValidationError: false,
+        isConflictError: false,
+        isServerError: false,
+      };
+    }
 
     if (httpStatus === 400 || httpStatus === 422) {
       const baseMsg =
@@ -87,6 +202,8 @@ export function normalizeApiError(error) {
         details: serverError?.details ?? null,
         isNetworkError: false,
         isCorsError: false,
+        isAuthError: false,
+        isForbiddenError: false,
         isValidationError: true,
         isConflictError: false,
         isServerError: false,
@@ -103,6 +220,8 @@ export function normalizeApiError(error) {
         details: serverError?.details ?? null,
         isNetworkError: false,
         isCorsError: false,
+        isAuthError: false,
+        isForbiddenError: false,
         isValidationError: false,
         isConflictError: true,
         isServerError: false,
@@ -119,6 +238,8 @@ export function normalizeApiError(error) {
         details: serverError?.details ?? null,
         isNetworkError: false,
         isCorsError: false,
+        isAuthError: false,
+        isForbiddenError: false,
         isValidationError: false,
         isConflictError: false,
         isServerError: true,
@@ -134,6 +255,8 @@ export function normalizeApiError(error) {
       details: serverError?.details ?? null,
       isNetworkError: false,
       isCorsError: false,
+      isAuthError: false,
+      isForbiddenError: false,
       isValidationError: false,
       isConflictError: false,
       isServerError: false,
@@ -147,6 +270,8 @@ export function normalizeApiError(error) {
       status: null,
       isNetworkError: true,
       isCorsError: false,
+      isAuthError: false,
+      isForbiddenError: false,
       isValidationError: false,
       isConflictError: false,
       isServerError: false,
@@ -171,6 +296,8 @@ export function normalizeApiError(error) {
     status: null,
     isNetworkError: true,
     isCorsError: explicitCorsHint,
+    isAuthError: false,
+    isForbiddenError: false,
     isValidationError: false,
     isConflictError: false,
     isServerError: false,

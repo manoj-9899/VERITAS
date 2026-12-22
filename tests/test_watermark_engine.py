@@ -10,6 +10,7 @@ import numpy as np
 import pymupdf
 import pytest
 
+import watermark_engine.pdf_pipeline as pdf_pipeline_module
 from watermark_engine import (
     HMAC_TAG_BYTES,
     InvalidPDFError,
@@ -24,7 +25,9 @@ from watermark_engine import (
     WatermarkEmbedError,
     create_watermark_payload,
     embed_watermark,
+    embed_watermark_bytes,
     extract_watermark,
+    extract_watermark_bytes,
     parse_payload,
     serialize_payload,
     validate_watermark_payload,
@@ -216,10 +219,12 @@ def test_embed_and_extract_single_and_multipage_pdf_preserves_dimensions(
 
     report = embed_watermark(in_pdf, out_pdf, payload)
     assert report.pages_processed == 3
+    assert report.preserved_vector_pages == 3
+    assert report.raster_fallback_pages == 0
     assert out_pdf.is_file()
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".tmp-")] == []
 
-    # Verify page count, dimensions, orientation, and absence of text/metadata leaks
+    # Verify page count, dimensions, orientation, preserved selectable text & vector graphics, and zero ID leakage
     src_doc = pymupdf.open(str(in_pdf))
     wm_doc = pymupdf.open(str(out_pdf))
     try:
@@ -228,8 +233,11 @@ def test_embed_and_extract_single_and_multipage_pdf_preserves_dimensions(
         for idx in range(3):
             assert abs(wm_doc[idx].rect.width - src_doc[idx].rect.width) < 0.01
             assert abs(wm_doc[idx].rect.height - src_doc[idx].rect.height) < 0.01
-            assert wm_doc[idx].get_text() == ""
+            assert wm_doc[idx].get_text() == src_doc[idx].get_text()
+            assert payload.watermark_id_hex not in wm_doc[idx].get_text()
+            assert len(wm_doc[idx].get_drawings()) >= len(src_doc[idx].get_drawings())
             assert list(wm_doc[idx].annots() or []) == []
+        assert "Page 1 Portrait" in wm_doc[0].get_text()
     finally:
         src_doc.close()
         wm_doc.close()
@@ -398,3 +406,141 @@ def test_robustness_jpeg_compression_raster_reexport_and_resizing(
         res_scaled = extract_watermark(scaled_pdf, auth_key=auth_key)
         assert res_scaled.status == "EXTRACTED", f"Failed scale={scale}: {res_scaled}"
         assert res_scaled.watermark_id_hex == payload.watermark_id_hex
+
+
+def test_geometric_resilience_cropping_rotation_scaling_and_distortion_limits(
+    tmp_path: Path,
+) -> None:
+    """Verify crop alignment, quadrant/skew rotation, pixel scale normalization, and limits."""
+    auth_key = secrets.token_bytes(32)
+    in_pdf = _make_sample_pdf(
+        tmp_path / "geom_src.pdf",
+        pages=[(612.0, 792.0, "Geometric Resilience Page 1")],
+    )
+    wm_pdf = tmp_path / "geom_wm.pdf"
+    payload = create_watermark_payload(auth_key=auth_key)
+    embed_watermark(in_pdf, wm_pdf, payload)
+
+    src_doc = pymupdf.open(str(wm_pdf))
+    try:
+        pix = src_doc[0].get_pixmap(dpi=150, colorspace=pymupdf.csRGB, alpha=False)
+        wm_bgr = cv2.cvtColor(
+            np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3),
+            cv2.COLOR_RGB2BGR,
+        )
+        orig_w, orig_h = src_doc[0].rect.width, src_doc[0].rect.height
+    finally:
+        src_doc.close()
+
+    def _pdf_from_bgr(img: np.ndarray, page_w: float, page_h: float) -> bytes:
+        ok, buf = cv2.imencode(".png", img)
+        assert ok
+        d = pymupdf.open()
+        p = d.new_page(width=page_w, height=page_h)
+        p.insert_image(p.rect, stream=buf.tobytes(), keep_proportion=False)
+        raw = d.tobytes(deflate=True)
+        d.close()
+        return raw
+
+    # 1. Arbitrary non-8-aligned edge crop (37px top, 53px left, 41px right, 29px bottom)
+    cropped_bgr = wm_bgr[37:-29, 53:-41]
+    crop_pdf_bytes = _pdf_from_bgr(
+        cropped_bgr,
+        cropped_bgr.shape[1] * 72.0 / 150.0,
+        cropped_bgr.shape[0] * 72.0 / 150.0,
+    )
+    crop_res = extract_watermark_bytes(crop_pdf_bytes, auth_key=auth_key)
+    assert crop_res.status == "EXTRACTED", crop_res
+    assert crop_res.watermark_id_hex == payload.watermark_id_hex
+
+    # 2. Quadrant 90-degree rotation and mild +2.0 degree skew
+    rot90_bgr = cv2.rotate(wm_bgr, cv2.ROTATE_90_CLOCKWISE)
+    rot90_bytes = _pdf_from_bgr(rot90_bgr, orig_h, orig_w)
+    rot90_res = extract_watermark_bytes(rot90_bytes, auth_key=auth_key)
+    assert rot90_res.status == "EXTRACTED", rot90_res
+    assert rot90_res.watermark_id_hex == payload.watermark_id_hex
+
+    h, w = wm_bgr.shape[:2]
+    mat_skew = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), 2.0, 1.0)
+    skew_bgr = cv2.warpAffine(
+        wm_bgr, mat_skew, (w, h), flags=cv2.INTER_LINEAR, borderValue=(255, 255, 255)
+    )
+    skew_res = extract_watermark_bytes(_pdf_from_bgr(skew_bgr, orig_w, orig_h), auth_key=auth_key)
+    assert skew_res.status == "EXTRACTED", skew_res
+    assert skew_res.watermark_id_hex == payload.watermark_id_hex
+
+    # 3. Unnormalized pixel scaling (0.94x preserved aspect in points so 150 DPI renders at 0.94x)
+    scaled_bgr = cv2.resize(
+        wm_bgr, (int(round(w * 0.94)), int(round(h * 0.94))), interpolation=cv2.INTER_LINEAR
+    )
+    scale_res = extract_watermark_bytes(
+        _pdf_from_bgr(
+            scaled_bgr,
+            scaled_bgr.shape[1] * 72.0 / 150.0,
+            scaled_bgr.shape[0] * 72.0 / 150.0,
+        ),
+        auth_key=auth_key,
+    )
+    assert scale_res.status == "EXTRACTED", scale_res
+    assert scale_res.watermark_id_hex == payload.watermark_id_hex
+
+    # 4. Excessive geometric distortion (25 degree rotation) stays safely non-verified (NOT_FOUND / CORRUPTED)
+    mat_severe = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), 25.0, 1.0)
+    severe_bgr = cv2.warpAffine(
+        wm_bgr, mat_severe, (w, h), flags=cv2.INTER_LINEAR, borderValue=(255, 255, 255)
+    )
+    severe_res = extract_watermark_bytes(
+        _pdf_from_bgr(severe_bgr, orig_w, orig_h), auth_key=auth_key
+    )
+    assert severe_res.status in ("NOT_FOUND", "CORRUPTED")
+    assert severe_res.payload is None
+
+
+def test_optional_carrier_auth_key_and_raster_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify keyed DCT permutation binding and explicit fallback when overlay fails."""
+    in_pdf = _make_sample_pdf(tmp_path / "carrier_src.pdf")
+    payload_key = secrets.token_bytes(32)
+    carrier_key = secrets.token_bytes(32)
+    payload = create_watermark_payload(auth_key=payload_key)
+
+    # 1. Keyed DCT carrier requires matching carrier_auth_key
+    wm_bytes, report = embed_watermark_bytes(
+        in_pdf.read_bytes(),
+        payload,
+        carrier_auth_key=carrier_key,
+    )
+    assert report.preserved_vector_pages == 1
+    ok_res = extract_watermark_bytes(
+        wm_bytes,
+        auth_key=payload_key,
+        carrier_auth_key=carrier_key,
+    )
+    assert ok_res.status == "EXTRACTED"
+    assert ok_res.authenticated is True
+    assert ok_res.watermark_id_hex == payload.watermark_id_hex
+
+    wrong_carrier_res = extract_watermark_bytes(
+        wm_bytes,
+        auth_key=payload_key,
+        carrier_auth_key=secrets.token_bytes(32),
+    )
+    assert wrong_carrier_res.status in ("NOT_FOUND", "CORRUPTED")
+    assert wrong_carrier_res.payload is None
+
+    # 2. Simulate overlay degradation -> automatic fallback to raster replacement preserves extraction
+    monkeypatch.setattr(
+        pdf_pipeline_module,
+        "_page_overlay_agreement",
+        lambda *args, **kwargs: 0.40,
+    )
+    fb_bytes, fb_report = embed_watermark_bytes(in_pdf.read_bytes(), payload)
+    assert fb_report.preserved_vector_pages == 0
+    assert fb_report.raster_fallback_pages == 1
+    monkeypatch.undo()
+
+    fb_res = extract_watermark_bytes(fb_bytes, auth_key=payload_key)
+    assert fb_res.status == "EXTRACTED"
+    assert fb_res.watermark_id_hex == payload.watermark_id_hex

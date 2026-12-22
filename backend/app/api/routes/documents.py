@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from backend.app.core.auth import require_role
 from backend.app.core.config import Settings, get_settings
 from backend.app.db.session import get_db
 from backend.app.schemas.document import (
@@ -17,7 +18,11 @@ from backend.app.schemas.document import (
 )
 from backend.app.services import document_service
 
-router = APIRouter(prefix="/documents", tags=["Documents"])
+router = APIRouter(
+    prefix="/documents",
+    tags=["Documents"],
+    dependencies=[Depends(require_role("administrator"))],
+)
 
 
 @router.post(

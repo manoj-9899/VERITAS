@@ -1,0 +1,29 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% Toggle speaker notes via build flag:
+%   pdflatex main.tex                           -> clean audience PDF
+%   pdflatex "\def\WITHNOTES{}\input{main.tex}" -> 2-screen presenter notes PDF
+\ifdefined\WITHNOTES
+  \usepackage{pgfpages}
+  \setbeameroption{show notes on second screen=right}
+\else
+  \setbeameroption{hide notes}
+\fi
+
+\usepackage{theme/veritas_beamertheme}
+
+\title{VERITAS}
+\subtitle{Post-Quantum File Sharing, Invisible Watermarking \& Tamper-Proof Leak Tracking}
+\author{Computer Engineering Final-Year Project}
+\date{Local-First Presentation}
+
+\begin{document}
+
+\input{sections/act1_problem}
+\input{sections/act2_architecture}
+\input{sections/act3_crypto_watermark}
+\input{sections/act4_validators}
+\input{sections/act5_investigation}
+\input{sections/act6_outlook}
+
+\end{document}

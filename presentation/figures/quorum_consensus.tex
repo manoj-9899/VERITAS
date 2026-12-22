@@ -1,0 +1,18 @@
+% Slide 14 Diagram — Receipt Queue -> 3-of-4 Validator Quorum -> Block #1
+\begin{tikzpicture}
+  \node[veritas node, fill=veritasSurfaceAlt, minimum width=24mm, minimum height=10.5mm] (rcpt) at (0, 0)
+    {\textbf{Signed Receipt}\\\fontsize{6.4}{7.6}\selectfont \texttt{ML-DSA-65} JSON};
+
+  \node[veritas node, draw=veritasWarning, fill=veritasWarningSubtle, minimum width=24mm, minimum height=10.5mm] (q) at (31mm, 0)
+    {\textbf{\color{veritasWarning}Pending Queue}\\\fontsize{6.4}{7.6}\selectfont Signature Checked};
+
+  \node[veritas accent node, minimum width=28mm, minimum height=11.5mm] (vote) at (64mm, 0)
+    {\textbf{4 Validators Vote}\\\fontsize{6.4}{7.6}\selectfont \(\ge 3\) of 4 Required};
+
+  \node[veritas node, draw=veritasSuccess, fill=veritasSuccessSubtle, minimum width=31mm, minimum height=11.5mm] (blk) at (101mm, 0)
+    {\textbf{\color{veritasSuccess}Block \#1 Sealed}\\\fontsize{6.4}{7.6}\selectfont Merkle Root + Votes};
+
+  \draw[veritas arrow] (rcpt) -- (q);
+  \draw[veritas arrow] (q) -- (vote);
+  \draw[veritas arrow] (vote) -- (blk);
+\end{tikzpicture}

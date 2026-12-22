@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from backend.app.core.auth import require_role
 from backend.app.db.session import get_db
 from backend.app.schemas.recipient import (
     RecipientCreateRequest,
@@ -19,7 +20,11 @@ from backend.app.schemas.recipient import (
 )
 from backend.app.services import recipient_service
 
-router = APIRouter(prefix="/recipients", tags=["Recipients"])
+router = APIRouter(
+    prefix="/recipients",
+    tags=["Recipients"],
+    dependencies=[Depends(require_role("administrator"))],
+)
 
 
 @router.get(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -72,6 +72,8 @@ class DecryptedDocumentResult:
     signing_key_fingerprint: str = ""
     provenance_status: str = ""
     signed_provenance: SignedProvenanceRecord | None = field(default=None, repr=False)
+    receipt_committed: bool = False
+    receipt_exported_path: str | None = None
 
     def __repr__(self) -> str:
         return (
@@ -306,11 +308,73 @@ def decrypt_verified_package(
         watermarked_bytes = None
 
 
+def mark_receipt_committed(
+    result: DecryptedDocumentResult,
+    *,
+    outbox_store: ProvenanceOutboxStore | None = None,
+    exported_path: Path | None = None,
+) -> DecryptedDocumentResult:
+    """Confirm outbox receipt persistence/export before saving the watermarked PDF."""
+    if not isinstance(result, DecryptedDocumentResult):
+        raise WatermarkVerificationError(
+            "Only a verified DecryptedDocumentResult can confirm receipt commitment."
+        )
+    if (
+        result.provenance_status != "SIGNED_OUTBOX"
+        or result.signed_provenance is None
+        or not result.provenance_event_id
+        or result.signed_provenance.event.schema_version != PROVENANCE_SCHEMA_VERSION
+    ):
+        raise ProvenanceSigningError(
+            "Cannot confirm receipt commitment without a verified ML-DSA-65 provenance outbox record."
+        )
+    if outbox_store is not None:
+        item = outbox_store.load_item(result.provenance_event_id)
+        if item.event_hash_hex != result.signed_provenance.event_hash_hex():
+            raise ProvenanceOutboxError(
+                "Stored outbox provenance record does not match the in-memory signed event."
+            )
+    resolved_path = (
+        str(Path(exported_path).resolve())
+        if exported_path is not None
+        else result.receipt_exported_path
+    )
+    return replace(
+        result,
+        receipt_committed=True,
+        receipt_exported_path=resolved_path,
+    )
+
+
+def commit_provenance_receipt(
+    result: DecryptedDocumentResult,
+    destination: Path,
+    *,
+    outbox_store: ProvenanceOutboxStore,
+    allow_overwrite: bool = False,
+) -> tuple[Path, DecryptedDocumentResult]:
+    """Export the signed provenance receipt JSON atomically (0600) and mark commitment."""
+    verified = mark_receipt_committed(result, outbox_store=outbox_store)
+    exported = outbox_store.export_signed_record(
+        verified.provenance_event_id,
+        destination,
+        allow_overwrite=allow_overwrite,
+    )
+    committed = mark_receipt_committed(
+        verified,
+        outbox_store=outbox_store,
+        exported_path=exported,
+    )
+    return exported, committed
+
+
 def save_verified_pdf(
     result: DecryptedDocumentResult,
     destination: Path,
     *,
     allow_overwrite: bool = False,
+    require_receipt_commitment: bool = False,
+    outbox_store: ProvenanceOutboxStore | None = None,
 ) -> Path:
     """Atomically write only a watermark-verified PDF result to destination (0600)."""
     if not isinstance(result, DecryptedDocumentResult):
@@ -329,6 +393,17 @@ def save_verified_pdf(
     ):
         raise ProvenanceSigningError(
             "Refusing to save document without verified ML-DSA-65 provenance outbox record."
+        )
+    if outbox_store is not None:
+        item = outbox_store.load_item(result.provenance_event_id)
+        if item.event_hash_hex != result.signed_provenance.event_hash_hex():
+            raise ProvenanceOutboxError(
+                "Refusing to save document: provenance outbox record mismatches signed event."
+            )
+    if require_receipt_commitment and not result.receipt_committed:
+        raise ProvenanceSigningError(
+            "Receipt commitment policy requires exporting or confirming the signed "
+            "DECRYPTION_PROVENANCE receipt before saving the watermarked PDF."
         )
 
     pdf_bytes = result.watermarked_bytes

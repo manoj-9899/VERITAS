@@ -72,7 +72,19 @@ def _request(app, method: str, url: str, **kwargs) -> httpx.Response:
     async def _run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            return await client.request(method, url, **kwargs)
+            headers = dict(kwargs.pop("headers", {}) or {})
+            if "Authorization" not in headers and not url.startswith("/api/auth/"):
+                cached = getattr(app.state, "_test_admin_token", None)
+                if not cached:
+                    login_resp = await client.post(
+                        "/api/auth/login",
+                        json={"username": "admin", "password": "veritas-admin-local"},
+                    )
+                    assert login_resp.status_code == 200, login_resp.text
+                    cached = login_resp.json()["access_token"]
+                    app.state._test_admin_token = cached
+                headers["Authorization"] = f"Bearer {cached}"
+            return await client.request(method, url, headers=headers, **kwargs)
 
     return asyncio.run(_run())
 

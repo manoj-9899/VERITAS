@@ -1,0 +1,103 @@
+% =============================================================================
+% Act 3 — Keys, Encryption & Invisible Watermarking (Slides 8–11)
+% =============================================================================
+\setveritasact{KEYS, ENCRYPTION \& WATERMARKING}
+
+% -----------------------------------------------------------------------------
+% Slide 8: Hybrid Encryption Explained Simply
+% -----------------------------------------------------------------------------
+\begin{frame}{One Encrypted File + Separate Keys Per Person}{Hybrid Encryption}
+  \begin{veritaspanel}[veritasAccent]
+    \centering
+    \vspace{1mm}
+    \input{figures/hybrid_crypto_flow}
+  \end{veritaspanel}
+
+  \vspace{3.5mm}
+  \begin{veritaspanel}[veritasInfo]
+    \begin{columns}[T, totalwidth=\linewidth]
+      \begin{column}{0.32\textwidth}
+        {\fontsize{8.3}{10.2}\selectfont\textbf{1. Locked Once:}\\
+        The PDF is encrypted once (\texttt{AES-256-GCM}) with file checksums.}
+      \end{column}
+      \begin{column}{0.32\textwidth}
+        {\fontsize{8.3}{10.2}\selectfont\textbf{2. Personal Key Wrap:}\\
+        Each user gets their own quantum-safe key (\texttt{ML-KEM-768}).}
+      \end{column}
+      \begin{column}{0.32\textwidth}
+        {\fontsize{8.3}{10.2}\selectfont\textbf{3. Clear Zip Names:}\\
+        Downloads include user code: \texttt{<doc>-<code>-<id>.zip}.}
+      \end{column}
+    \end{columns}
+  \end{veritaspanel}
+
+  \note{Slide 8: Why lock the PDF once and wrap keys separately? If a large PDF goes to 50 people, we don't encrypt the PDF 50 times—only each person's small ML-KEM-768 key envelope changes.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 9: Offline Keys for Alice & Bob
+% -----------------------------------------------------------------------------
+\begin{frame}{Creating Keys Offline for Alice \& Bob}{Offline Key Setup}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.43\textwidth}
+      \begin{veritasbox}[veritasAccent]{Simple Setup in the Desktop App}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Alice and Bob create their own keys \textbf{100\% offline} with a password.
+          \item They export only a safe \textbf{public key file} for the Admin.
+          \item Private keys never leave their PC.
+          \item Each pastes their \textbf{User ID} from the Admin to finish linking.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \veritasscreenshot{slide10_desktop_keys.png}{Desktop App — Vault created offline with public identity \& User ID linked}{43mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 9 (Live Demo Cue): Alice uses default \texttt{\textasciitilde/.local/share/veritas-desktop} (\texttt{AlicePass123}) and Bob runs with \texttt{XDG\_DATA\_HOME=\textasciitilde/veritas\_test\_files/bob\_vault} (\texttt{BobPass123}). Both export only public JSONs.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 10: Recipient Isolation in Action
+% -----------------------------------------------------------------------------
+\begin{frame}{Alice Can Open Her Package — Never Bob's}{Key Isolation}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.43\textwidth}
+      \begin{veritascallout}{veritasSuccessSubtle}{veritasSuccess!40!veritasBorder}{veritasSuccess}{Alice + Alice's \texttt{.zip}}{22mm}
+        {\fontsize{8.5}{10.5}\selectfont Opens cleanly! Alice's private key unlocks her package.}
+      \end{veritascallout}
+      \vspace{2.5mm}
+      \begin{veritascallout}{veritasDangerSubtle}{veritasDanger!40!veritasBorder}{veritasDanger}{Alice + Bob's \texttt{.zip}}{24mm}
+        {\fontsize{8.5}{10.5}\selectfont Blocked (\texttt{Decryption failed}). No PDF or receipt can be created.}
+      \end{veritascallout}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \veritasscreenshot{slide11_recipient_isolation.png}{Desktop App blocking Bob's package inside Alice's unlocked vault}{43mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 10 (Live Demo Cue): Even if Alice gets a copy of Bob's .zip file, her private key mathematically cannot unlock Bob's ML-KEM-768 key envelope.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 11: Mandatory Invisible Watermarking & Signed Receipts
+% -----------------------------------------------------------------------------
+\begin{frame}{Hidden Watermarks \& Signed Receipts}{Watermark \& Receipt}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.43\textwidth}
+      \begin{veritasbox}[veritasInfo]{Automatic Before Saving Any PDF}{50mm}
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Creates a unique hidden session ID for this unlock.
+          \item Hides the ID inside page pixels (\texttt{8x8 DCT}); PDF looks totally normal.
+          \item Self-checks the mark (\veritasbadge{veritasSuccessSubtle}{veritasSuccess}{EXTRACTED}) before allowing \textbf{Save PDF}.
+          \item Saves a signed digital receipt (\texttt{ML-DSA-65}) proving who opened it.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \veritasscreenshot{slide12_desktop_watermarked.png}{Desktop App — Hidden mark verified (EXTRACTED), ready to save PDF \& receipt}{43mm}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 11 (Live Demo Cue): Visually, alice\_leaked\_briefing.pdf looks identical to the original. Under the hood, Hamming(7,4) error correction + CRC-32 protect the ID, and alice\_provenance.json is signed with ML-DSA-65.}
+\end{frame}

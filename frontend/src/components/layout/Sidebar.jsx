@@ -67,12 +67,19 @@ function renderNavList(items, onNavigate) {
 }
 
 /**
- * Role-scoped persistent sidebar rail matching the active role in TopHeader.
- * Role switching lives solely in TopHeader so only one switcher exists across the UI.
+ * Role-scoped persistent sidebar rail matching the active authenticated role.
+ * Never permits unauthenticated cross-role switching inside the sidebar.
  */
-export function Sidebar({ onNavigate, onCloseMobile, showCloseButton = false }) {
+export function Sidebar({
+  authUser = null,
+  onNavigate,
+  onCloseMobile,
+  showCloseButton = false,
+}) {
   const location = useLocation();
-  const isInvestigatorMode = location.pathname.startsWith("/investigations");
+  const isInvestigatorMode = authUser?.role
+    ? authUser.role === "investigator"
+    : location.pathname.startsWith("/investigations");
   const activeGroupLabel = isInvestigatorMode ? "Investigator" : "Administrator";
   const activeItems = isInvestigatorMode ? INVESTIGATOR_NAV_ITEMS : NAV_ITEMS;
 

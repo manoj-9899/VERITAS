@@ -1,0 +1,156 @@
+% =============================================================================
+% Act 1 — The Problem & Big Idea (Slides 1–4)
+% =============================================================================
+\setveritasact{WHY WE BUILT VERITAS}
+
+% -----------------------------------------------------------------------------
+% Slide 1: Full-Bleed Edge-to-Edge Title Slide
+% -----------------------------------------------------------------------------
+\begin{frame}[plain]
+  \veritastopbar[veritasEmerald]%
+  \vspace*{9mm}
+  \noindent\begin{minipage}{\textwidth}
+    {\fontsize{8}{9.5}\selectfont\bfseries\color{veritasEmerald}\textls[90]{FINAL-YEAR COMPUTER ENGINEERING PROJECT}}%
+    \vspace{5mm}\par
+    {\rmfamily\fontsize{42}{44}\selectfont\bfseries\color{veritasInk}VERITAS}%
+    \vspace{3.5mm}\par
+    {\fontsize{13.2}{17.5}\selectfont\color{veritasInkSecondary}
+      Post-Quantum Document Distribution, Invisible Watermarking\\
+      \& Tamper-Proof Leak Attribution}
+    \vspace{7mm}\par
+    {\color{veritasBorder}\rule{\linewidth}{0.7pt}}
+    \vspace{3.5mm}\par
+    {\fontsize{7.8}{9.5}\selectfont\bfseries\color{veritasInkMuted}
+      \textls[60]{LOCAL-FIRST ARCHITECTURE} \hspace{4pt}\color{veritasEmerald}\textbullet{}\hspace{4pt}\texttt{127.0.0.1} \textbullet{} Zero Cloud}
+    \vspace{3mm}\par
+    \begin{columns}[T, totalwidth=\textwidth]
+      \begin{column}{0.236\textwidth}
+        \veritasstackcard{React Web Console}{:5173}
+      \end{column}
+      \begin{column}{0.236\textwidth}
+        \veritasstackcard{FastAPI Backend}{:8000}
+      \end{column}
+      \begin{column}{0.236\textwidth}
+        \veritasstackcard{4 Validator Nodes}{:8101–8104}
+      \end{column}
+      \begin{column}{0.236\textwidth}
+        \veritasstackcard{Offline Desktop App}{PySide6}
+      \end{column}
+    \end{columns}
+  \end{minipage}
+
+  \note{Slide 1: Welcome everyone. Today we are presenting VERITAS—a local system that locks sensitive PDFs for authorized people and lets us prove which copy leaked if a file is shared outside.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 2: The Real-World Problem
+% -----------------------------------------------------------------------------
+\begin{frame}{The Problem: Leaked PDFs Are Hard to Trace}{The Problem}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{veritasbox}[veritasAccent]{Why Teams Struggle Today}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Teams send the same classified defence PDF to several people.
+          \item Once opened, everyone has an \textbf{identical unmarked file}.
+          \item If a copy leaks online, we \textbf{cannot tell who shared it}.
+          \item Future quantum computers may also break older encryption.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \begin{veritasbox}[veritasWarning]{Same File, Mystery Leak}{50mm}
+        \centering
+        \vspace{1.5mm}
+        \begin{tikzpicture}
+          \node[veritas accent node, minimum width=38mm] (pdf) at (0,0) {Classified Defence PDF};
+          \node[veritas node, minimum width=22mm] (alice) at (-14mm,-12mm) {Alice's Copy\\(Looks Same)};
+          \node[veritas node, minimum width=22mm] (bob) at (14mm,-12mm) {Bob's Copy\\(Looks Same)};
+          \node[veritas node, draw=veritasDanger, fill=veritasDangerSubtle, text=veritasDanger,
+                minimum width=44mm, font=\bfseries\fontsize{7.4}{8.8}\selectfont] (leak) at (0,-24.5mm)
+                {Leaked Copy — Who Shared It?};
+
+          \draw[veritas arrow] (pdf) -- (alice);
+          \draw[veritas arrow] (pdf) -- (bob);
+          \draw[veritas dashed arrow] (alice) -- (leak);
+          \draw[veritas dashed arrow] (bob) -- (leak);
+        \end{tikzpicture}
+        \vspace{2.5mm}\par
+        {\fontsize{7.5}{9.5}\selectfont\color{veritasInkSecondary}
+          Without hidden proof per user, you either miss the leak or guess.}
+      \end{veritasbox}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 2: Suppose a defence team sends a classified defence PDF to Alice and Bob. Normal encryption only protects the download—once unlocked, both PDFs look identical.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 3: Why Standard Tools Fall Short
+% -----------------------------------------------------------------------------
+\begin{frame}{Why Normal Locks \& Single Logs Aren't Enough}{Why Existing Tools Fail}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{veritascallout}{veritasDangerSubtle}{veritasDanger!40!veritasBorder}{veritasDanger}{What Fails in Normal Tools}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6.5pt}
+          \item \textbf{Passwords stop too early:} Once unlocked, the saved PDF has no tracking left.
+          \item \textbf{One server can be changed:} A single log database can be edited or lost.
+          \item \textbf{Simple watermarks aren't proof:} A plain ID without a signature can be faked.
+        \end{itemize}
+      \end{veritascallout}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{veritascallout}{veritasSuccessSubtle}{veritasSuccess!40!veritasBorder}{veritasSuccess}{What VERITAS Does Better}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6.5pt}
+          \item \textbf{Unique locks per person:} Quantum-safe packages isolate every user.
+          \item \textbf{Signed unlock proof:} Each user signs a receipt tying their key to the watermark.
+          \item \textbf{4-node witness record:} Four independent nodes store the proof safely.
+        \end{itemize}
+      \end{veritascallout}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 3: Trusting one central server log or an unsigned watermark is risky—an admin could change one database, and a plain tag cannot prove who opened the PDF.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 4: The Big Idea — Three Simple Steps
+% -----------------------------------------------------------------------------
+\begin{frame}{How VERITAS Solves This in Three Simple Steps}{The Big Idea}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasAccent]{1. Lock for Each User}{50mm}
+        \veritasbadge{veritasAccentSubtle}{veritasAccentDark}{AES-256 + ML-KEM-768}
+        \vspace{5pt}\par
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Locks the PDF once in strong encryption.
+          \item Gives Alice and Bob their own separate key files.
+          \item Alice cannot open Bob's file.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasInfo]{2. Stamp \& Sign}{50mm}
+        \veritasbadge{veritasInfoSubtle}{veritasInfo}{Watermark + ML-DSA-65}
+        \vspace{5pt}\par
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Adds an invisible ID across pages before saving.
+          \item PDF still looks clean and crisp.
+          \item Saves a signed digital receipt offline.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasSuccess]{3. Record \& Trace}{50mm}
+        \veritasbadge{veritasSuccessSubtle}{veritasSuccess}{4-Validator Proof}
+        \vspace{5pt}\par
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Stores receipts on 4 local validator nodes.
+          \item Traces leaked PDFs back to the exact session.
+          \item Clean files stay \texttt{Withheld} (no false blame).
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 4: That is the entire system in 3 ideas: Lock per user, Stamp an invisible watermark + signed receipt before saving, and Record on 4 validators so investigators can verify leaks fairly.}
+\end{frame}

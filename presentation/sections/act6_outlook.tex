@@ -1,0 +1,96 @@
+% =============================================================================
+% Act 6 — Looking Back & Ahead: Honest Scope & Next Steps (Slides 16–18)
+% =============================================================================
+\setveritasact{HONEST LIMITS \& NEXT STEPS}
+
+% -----------------------------------------------------------------------------
+% Slide 16: Honest Limitations
+% -----------------------------------------------------------------------------
+\begin{frame}{What VERITAS Proves — and Honest Limits}{Clear Scope}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{veritascallout}{veritasSuccessSubtle}{veritasSuccess!40!veritasBorder}{veritasSuccess}{What We Can Prove}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6.5pt}
+          \item Which user's private key unlocked a bundle and signed the receipt.
+          \item Which hidden watermark ID was placed inside that exported PDF.
+          \item That at least 3 of 4 validator nodes sealed that record in a ledger block.
+        \end{itemize}
+      \end{veritascallout}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{veritascallout}{veritasWarningSubtle}{veritasWarning!45!veritasBorder}{veritasWarning}{Honest Real-World Limits}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6.5pt}
+          \item \textbf{Key use \(\ne\) human intent:} Proves which vault opened the file, not who pressed share.
+          \item \textbf{Digital copies work best:} Printing, photos, or heavy cropping can damage watermarks.
+          \item \textbf{Local prototype:} Runs on one PC (\texttt{127.0.0.1}) using local UTC time.
+        \end{itemize}
+      \end{veritascallout}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 16: Being honest about technical boundaries makes forensic claims trustworthy. Every exported report lists these boundaries automatically so investigators never overstate results.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 17: Key Engineering Takeaways
+% -----------------------------------------------------------------------------
+\begin{frame}{What Building VERITAS Taught Us}{Key Takeaways}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasAccent]{Simple UI Helps Security}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Hard-to-use security tools cause operator mistakes.
+          \item Plain steps keep strong crypto easy to follow every time.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasInfo]{One Lock, Many Keys}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Encrypting the PDF once avoids repeating heavy work.
+          \item Wrapping small keys per user keeps everyone isolated.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasSuccess]{Layered Proof Wins}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item Watermarks + signatures + 4 nodes cover each other's gaps.
+          \item Refusing weak evidence builds real trust.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 17: Our biggest lesson was that calm, plain-language interfaces and layered cryptography work best together—none of the three pieces alone would give trustworthy attribution.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 18: Future Roadmap & Q&A
+% -----------------------------------------------------------------------------
+\begin{frame}{What Comes Next \& Live Q\&A}{Future Scope}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.53\textwidth}
+      \begin{veritasbox}[veritasAccent]{Future Improvements}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6.5pt}
+          \item \textbf{Separate servers:} Run the 4 validators on separate machines with hardware key chips.
+          \item \textbf{Print-safe marks:} Strengthen watermarks to survive printing, scans, and cropping.
+          \item \textbf{External time authority:} Add RFC 3161 trusted timestamps alongside block heights.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{veritascallout}{veritasAccentSubtle}{veritasAccent!45!veritasBorder}{veritasAccentDark}{Ready for Live Demo \& Q\&A}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6.5pt}
+          \item Full flow verified live from blank start (\texttt{\#0}) to leak report and user revocation.
+          \item \textbf{70 Python + 9 Web tests} passing locally.
+        \end{itemize}
+        \vspace{6pt}\par
+        \centering
+        {\rmfamily\fontsize{13.5}{15.5}\selectfont\bfseries\color{veritasAccentDark}Thank You — Any Questions?}
+      \end{veritascallout}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 18: Thank you! Everything is ready for a live demonstration from a clean block \#0 start, and we are happy to answer any questions.}
+\end{frame}

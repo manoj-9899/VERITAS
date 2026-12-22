@@ -24,6 +24,7 @@ class ValidatorStatusItem(BaseModel):
     reported_fingerprint: str | None = None
     fingerprint_verified: bool | None = None
     reachable: bool
+    tls_verification_failed: bool = False
     status: str
     height: int | None = None
     tip_hash: str | None = None
@@ -115,6 +116,7 @@ class LedgerVerifyResponse(BaseModel):
     conflict_detected: bool
     backend_receipt_mismatch: bool
     tampered_validators: list[str]
+    tls_failed_validators: list[str] = Field(default_factory=list)
     unreachable_validators: list[str]
     reachable_verified_count: int
     quorum_threshold: int

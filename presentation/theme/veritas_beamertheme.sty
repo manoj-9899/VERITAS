@@ -1,0 +1,289 @@
+\ProvidesPackage{theme/veritas_beamertheme}[2026/12/16 VERITAS Clean Light Beamer Theme]
+
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{lmodern}
+\RequirePackage[scaled=0.92]{helvet}
+\RequirePackage{charter}
+\RequirePackage{microtype}
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{tabularx}
+\RequirePackage{booktabs}
+\RequirePackage{tikz}
+\RequirePackage{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+
+% Primary UI/body sans-serif font + selective serif (\rmfamily) for editorial titles
+\renewcommand{\familydefault}{\sfdefault}
+
+% -----------------------------------------------------------------------------
+% VERITAS Clean White Light Palette
+% -----------------------------------------------------------------------------
+\definecolor{veritasBg}{HTML}{FFFFFF}
+\definecolor{veritasSurface}{HTML}{FFFFFF}
+\definecolor{veritasSurfaceAlt}{HTML}{F7F7F4}
+\definecolor{veritasBorder}{HTML}{DCDCD4}
+\definecolor{veritasInk}{HTML}{202824}
+\definecolor{veritasInkSecondary}{HTML}{5E6862}
+\definecolor{veritasInkMuted}{HTML}{8A928C}
+
+\definecolor{veritasAccent}{HTML}{347A6A}
+\definecolor{veritasAccentDark}{HTML}{286454}
+\definecolor{veritasEmerald}{HTML}{1B6B50}
+\definecolor{veritasAccentSubtle}{HTML}{EAF3EF}
+
+\definecolor{veritasSuccess}{HTML}{27845B}
+\definecolor{veritasSuccessSubtle}{HTML}{ECF7F1}
+\definecolor{veritasWarning}{HTML}{B7791F}
+\definecolor{veritasWarningSubtle}{HTML}{FEF8EA}
+\definecolor{veritasDanger}{HTML}{C34D4D}
+\definecolor{veritasDangerSubtle}{HTML}{FDF0F0}
+\definecolor{veritasInfo}{HTML}{4779A8}
+\definecolor{veritasInfoSubtle}{HTML}{EEF4FA}
+
+% -----------------------------------------------------------------------------
+% Base Beamer Geometry & Colors (16:9 -> 160mm x 90mm, content width = 140mm)
+% -----------------------------------------------------------------------------
+\newlength{\veritaswidth}
+\setlength{\veritaswidth}{\dimexpr\paperwidth-20mm\relax}
+
+\setbeamersize{text margin left=10mm, text margin right=10mm}
+\setbeamertemplate{navigation symbols}{}
+
+\setbeamercolor{background canvas}{bg=veritasBg}
+\setbeamercolor{normal text}{fg=veritasInk, bg=veritasBg}
+\setbeamercolor{structure}{fg=veritasAccent}
+\setbeamercolor{frametitle}{fg=veritasInk, bg=veritasBg}
+\setbeamercolor{framesubtitle}{fg=veritasAccentDark, bg=veritasAccentSubtle}
+\setbeamercolor{itemize item}{fg=veritasAccent}
+\setbeamercolor{itemize subitem}{fg=veritasInkSecondary}
+\setbeamercolor{enumerate item}{fg=veritasAccent}
+\setbeamercolor{note page}{bg=veritasSurface, fg=veritasInk}
+
+\setbeamertemplate{itemize item}{\raisebox{0.18ex}{\tikz\fill[veritasAccent] (0,0) circle (1.35pt);}}
+\setbeamertemplate{itemize subitem}{\raisebox{0.18ex}{\tikz\fill[veritasInkSecondary] (0,0) rectangle (2.2pt,2.2pt);}}
+
+\setlength{\leftmargini}{1.05em}
+\setlength{\leftmarginii}{0.95em}
+
+% Track current Act / Section label for subtle eyebrow breadcrumbs
+\newcommand{\veritasactlabel}{VERITAS OVERVIEW}
+\newcommand{\setveritasact}[1]{\renewcommand{\veritasactlabel}{#1}}
+
+% -----------------------------------------------------------------------------
+% Frametitle & Footline Templates
+% -----------------------------------------------------------------------------
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \vspace*{3mm}%
+  \noindent\begin{minipage}{\textwidth}%
+    \begin{minipage}[b]{0.78\linewidth}%
+      {\fontsize{6.6}{8}\selectfont\bfseries\color{veritasAccent}\veritasactlabel}\\[1.5pt]%
+      {\rmfamily\fontsize{13.4}{15.4}\selectfont\bfseries\color{veritasInk}\insertframetitle}%
+    \end{minipage}%
+    \hfill%
+    \begin{minipage}[b]{0.20\linewidth}%
+      \raggedleft%
+      \ifx\insertframesubtitle\@empty\else%
+        \tikz[baseline=(pill.base)]\node[
+          rectangle, rounded corners=2pt, draw=veritasAccent!35!veritasBorder,
+          fill=veritasAccentSubtle, line width=0.5pt, inner xsep=4.5pt, inner ysep=2pt
+        ](pill){\fontsize{6.6}{8}\selectfont\bfseries\color{veritasAccentDark}\insertframesubtitle};%
+      \fi%
+    \end{minipage}%
+    \vspace{2.5pt}\par%
+    {\color{veritasBorder}\rule{\linewidth}{0.6pt}}%
+  \end{minipage}%
+  \vspace*{1.5mm}%
+}
+
+\setbeamertemplate{footline}{%
+  \noindent\hspace*{10mm}%
+  \begin{minipage}{\veritaswidth}%
+    {\color{veritasBorder}\rule{\linewidth}{0.5pt}}\vspace{1.8pt}\par%
+    {\fontsize{6.8}{8}\selectfont\color{veritasInkMuted}%
+      \textbf{\color{veritasInkSecondary}VERITAS} \textbar{} Post-Quantum Document Custody \& Leak Tracking%
+      \hfill%
+      \ifnum\insertframenumber>1%
+        Slide \insertframenumber\ /\ \inserttotalframenumber%
+      \else%
+        100\% Local Architecture%
+      \fi%
+    }%
+    \vspace*{2.2mm}%
+  \end{minipage}%
+}
+
+% -----------------------------------------------------------------------------
+% Pure-TikZ Clean Light Cards, Callouts & Badges
+% -----------------------------------------------------------------------------
+\newsavebox{\veritascardbox}
+
+% Clean white card with subtle border and top accent rule (auto height)
+\newenvironment{veritaspanel}[1][veritasAccent]{%
+  \def\veritaspanelaccent{#1}%
+  \begin{lrbox}{\veritascardbox}%
+  \begin{minipage}{\dimexpr\linewidth-15pt\relax}%
+}{%
+  \end{minipage}%
+  \end{lrbox}%
+  \noindent\begin{tikzpicture}
+    \node[rectangle, rounded corners=3pt, draw=veritasBorder, fill=veritasSurface,
+          line width=0.7pt, inner sep=7pt, anchor=north west] (card) at (0,0) {\usebox{\veritascardbox}};
+    \draw[color=\veritaspanelaccent, line width=1.8pt]
+      ([xshift=2.5pt,yshift=-0.9pt]card.north west) -- ([xshift=-2.5pt,yshift=-0.9pt]card.north east);
+  \end{tikzpicture}%
+}
+
+% Titled white card with fixed height and top accent rule
+% Usage: \begin{veritasbox}[veritasAccent]{Card Title}{50mm} ... \end{veritasbox}
+\newenvironment{veritasbox}[3][veritasAccent]{%
+  \def\veritasboxaccent{#1}%
+  \begin{lrbox}{\veritascardbox}%
+  \begin{minipage}[t][#3][t]{\dimexpr\linewidth-15pt\relax}%
+    {\fontsize{9.4}{11}\selectfont\bfseries\color{veritasInk}#2}\\[2.5pt]%
+    {\color{veritasBorder}\rule{\linewidth}{0.5pt}}\vspace{4pt}\par%
+    \fontsize{8.9}{11.4}\selectfont%
+}{%
+  \end{minipage}%
+  \end{lrbox}%
+  \noindent\begin{tikzpicture}
+    \node[rectangle, rounded corners=3pt, draw=veritasBorder, fill=veritasSurface,
+          line width=0.7pt, inner sep=7pt, anchor=north west] (card) at (0,0) {\usebox{\veritascardbox}};
+    \draw[color=\veritasboxaccent, line width=1.8pt]
+      ([xshift=2.5pt,yshift=-0.9pt]card.north west) -- ([xshift=-2.5pt,yshift=-0.9pt]card.north east);
+  \end{tikzpicture}%
+}
+
+% Semantic status callout card with left accent bar and fixed height
+% Usage: \begin{veritascallout}{bg}{border}{accent}{Title}{50mm} ... \end{veritascallout}
+\newenvironment{veritascallout}[5]{%
+  \def\veritascalloutbg{#1}%
+  \def\veritascalloutborder{#2}%
+  \def\veritascalloutaccent{#3}%
+  \begin{lrbox}{\veritascardbox}%
+  \begin{minipage}[t][#5][t]{\dimexpr\linewidth-15.5pt\relax}%
+    {\fontsize{9.4}{11}\selectfont\bfseries\color{#3}#4}\\[2.5pt]%
+    {\color{#2}\rule{\linewidth}{0.5pt}}\vspace{4pt}\par%
+    \fontsize{8.9}{11.4}\selectfont%
+}{%
+  \end{minipage}%
+  \end{lrbox}%
+  \noindent\begin{tikzpicture}
+    \node[rectangle, rounded corners=3pt, draw=\veritascalloutborder, fill=\veritascalloutbg,
+          line width=0.7pt, inner sep=7pt, anchor=north west] (card) at (0,0) {\usebox{\veritascardbox}};
+    \draw[color=\veritascalloutaccent, line width=2.2pt]
+      ([xshift=1.1pt,yshift=-2.5pt]card.north west) -- ([xshift=1.1pt,yshift=2.5pt]card.south west);
+  \end{tikzpicture}%
+}
+
+% Inline semantic status pill badge
+\newcommand{\veritasbadge}[3]{%
+  \tikz[baseline=(b.base)]\node[
+    rectangle, rounded corners=2pt, draw=#2!45!veritasBorder, fill=#1,
+    line width=0.5pt, inner xsep=3.2pt, inner ysep=1.7pt
+  ](b){\fontsize{6.4}{7.6}\selectfont\bfseries\ttfamily\color{#2}#3};%
+}
+
+% Compact metric card (uniform height across columns)
+\newcommand{\veritasmetric}[2]{%
+  \noindent\begin{tikzpicture}
+    \node[rectangle, rounded corners=2.5pt, draw=veritasBorder, fill=veritasSurfaceAlt,
+          line width=0.65pt, inner xsep=6pt, inner ysep=4.5pt, anchor=north west] (m) at (0,0) {%
+      \begin{minipage}[c][9.5mm][c]{\dimexpr\linewidth-13pt\relax}%
+        \raggedright%
+        {\fontsize{6.7}{8.2}\selectfont\color{veritasInkSecondary}#1}\\[2pt]%
+        {\fontsize{8.3}{9.8}\selectfont\bfseries\color{veritasInk}#2}%
+      \end{minipage}%
+    };
+    \draw[color=veritasAccent, line width=2pt]
+      ([xshift=1pt,yshift=-2pt]m.north west) -- ([xshift=1pt,yshift=2pt]m.south west);
+  \end{tikzpicture}%
+}
+
+% Full-bleed edge-to-edge top accent bar for hero/title frames
+\newcommand{\veritastopbar}[1][veritasEmerald]{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[#1] (current page.north west) rectangle ([yshift=-2.6mm]current page.north east);
+  \end{tikzpicture}%
+}
+
+% Full-width hero architecture stack card (for Title Slide lower-third row)
+\newcommand{\veritasstackcard}[2]{%
+  \noindent\begin{tikzpicture}
+    \node[rectangle, rounded corners=3pt, draw=veritasBorder, fill=veritasSurfaceAlt,
+          line width=0.65pt, inner xsep=7pt, inner ysep=6pt, anchor=north west] (s) at (0,0) {%
+      \begin{minipage}[c][11mm][c]{\dimexpr\linewidth-15pt\relax}%
+        \raggedright%
+        {\fontsize{8.8}{10.5}\selectfont\bfseries\color{veritasInk}#1}\\[3pt]%
+        {\fontsize{8}{9.5}\selectfont\ttfamily\bfseries\color{veritasEmerald}#2}%
+      \end{minipage}%
+    };
+    \draw[color=veritasEmerald, line width=2.4pt]
+      ([xshift=1.2pt,yshift=-2.5pt]s.north west) -- ([xshift=1.2pt,yshift=2.5pt]s.south west);
+  \end{tikzpicture}%
+}
+
+% -----------------------------------------------------------------------------
+% Safe Screenshot Container (Locked height + keepaspectratio -> never overflows!)
+% Usage: \veritasscreenshot{filename.png}{Caption under screenshot}{max-height}
+% -----------------------------------------------------------------------------
+\newcommand{\veritasscreenshot}[3]{%
+  \begin{lrbox}{\veritascardbox}%
+  \begin{minipage}{\dimexpr\linewidth-11pt\relax}%
+    \begin{minipage}[c][#3][c]{\linewidth}%
+      \centering%
+      \IfFileExists{assets/#1}{%
+        \includegraphics[width=\linewidth, height=\dimexpr#3-2pt\relax, keepaspectratio]{assets/#1}%
+      }{%
+        \begin{tikzpicture}
+          \node[rectangle, rounded corners=3pt, dashed, draw=veritasAccent!55!veritasBorder,
+                fill=veritasSurfaceAlt, line width=0.8pt,
+                minimum width=\dimexpr\linewidth-2pt\relax,
+                minimum height=\dimexpr#3-3pt\relax,
+                align=center] {%
+            \begin{minipage}{0.90\linewidth}\centering%
+              {\fontsize{8.2}{10}\selectfont\bfseries\color{veritasAccentDark}Add Screenshot Here}\\[4pt]%
+              {\fontsize{6.8}{8.5}\selectfont\ttfamily\color{veritasInk}assets/\detokenize{#1}}\\[4pt]%
+              {\fontsize{6.6}{8.5}\selectfont\color{veritasInkMuted}Save PNG in \texttt{presentation/assets/} and run \texttt{make preview}}%
+            \end{minipage}%
+          };
+        \end{tikzpicture}%
+      }%
+    \end{minipage}%
+    \vspace{3pt}\par%
+    {\fontsize{7}{8.5}\selectfont\color{veritasInkSecondary}\centering #2\par}%
+  \end{minipage}%
+  \end{lrbox}%
+  \noindent\begin{tikzpicture}
+    \node[rectangle, rounded corners=3pt, draw=veritasBorder, fill=veritasSurface,
+          line width=0.7pt, inner sep=5pt, anchor=north west] {\usebox{\veritascardbox}};
+  \end{tikzpicture}%
+}
+
+% -----------------------------------------------------------------------------
+% Shared TikZ Node Styles for Diagrams
+% -----------------------------------------------------------------------------
+\tikzset{
+  veritas node/.style={
+    rectangle, rounded corners=3pt, draw=veritasBorder, fill=veritasSurface,
+    line width=0.7pt, align=center, font=\fontsize{7.4}{9}\selectfont,
+    inner sep=4pt, text=veritasInk
+  },
+  veritas accent node/.style={
+    veritas node, draw=veritasAccent, fill=veritasAccentSubtle, text=veritasAccentDark, font=\bfseries\fontsize{7.4}{9}\selectfont
+  },
+  veritas muted node/.style={
+    veritas node, fill=veritasSurfaceAlt, text=veritasInkSecondary
+  },
+  veritas arrow/.style={
+    ->, >=Stealth, line width=0.8pt, color=veritasAccentDark
+  },
+  veritas dashed arrow/.style={
+    ->, >=Stealth, dashed, line width=0.7pt, color=veritasInkSecondary
+  }
+}
+
+\endinput

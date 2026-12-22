@@ -1,0 +1,18 @@
+% Slide 5 Diagram — 100% Local 4-Component Architecture
+\begin{tikzpicture}
+  \node[veritas accent node, minimum width=35mm, minimum height=11.5mm] (web) at (0, 9mm)
+    {\textbf{React Web Console}\\\fontsize{6.6}{7.8}\selectfont\texttt{127.0.0.1:5173}\\\fontsize{6.6}{7.8}\selectfont Admin \& Investigator};
+
+  \node[veritas node, draw=veritasAccentDark, fill=veritasSurfaceAlt, minimum width=37mm, minimum height=13mm] (api) at (47mm, 9mm)
+    {\textbf{FastAPI Backend}\\\fontsize{6.6}{7.8}\selectfont\texttt{127.0.0.1:8000}\\\fontsize{6.6}{7.8}\selectfont Encryption \& Audits};
+
+  \node[veritas node, draw=veritasInfo, fill=veritasInfoSubtle, minimum width=34mm, minimum height=16mm] (vals) at (95mm, 9mm)
+    {\textbf{\color{veritasInfo}4 Validator Nodes}\\\fontsize{6.6}{7.8}\selectfont\texttt{:8101 – :8104}\\\fontsize{6.6}{7.8}\selectfont Vote \& Store Blocks};
+
+  \node[veritas node, draw=veritasSuccess, fill=veritasSuccessSubtle, minimum width=64mm, minimum height=11mm] (desk) at (12mm, -9.5mm)
+    {\textbf{\color{veritasSuccess}Offline Desktop App (PySide6)}\\\fontsize{6.6}{7.8}\selectfont Local Keys, Unlock \texttt{.zip}, Watermark \& Signed Receipt};
+
+  \draw[veritas arrow] (web) -- node[above, font=\fontsize{6.3}{7.5}\selectfont\color{veritasInkSecondary}] {REST API} (api);
+  \draw[veritas arrow] (api) -- node[above, font=\fontsize{6.3}{7.5}\selectfont\color{veritasInkSecondary}] {3-of-4 Votes} (vals);
+  \draw[veritas dashed arrow] (api.south) |- node[pos=0.28, right, font=\fontsize{6.3}{7.5}\selectfont\color{veritasInkSecondary}] {Offline Files Only (\texttt{.zip} / JSON)} (desk.east);
+\end{tikzpicture}

@@ -47,6 +47,19 @@ class Settings:
     genesis_config_path: Path = REPO_ROOT / "storage" / "validators" / "genesis_config.json"
     registry_authority_dir: Path = REPO_ROOT / "storage" / "registry_authority"
     ledger_request_timeout_seconds: float = 5.0
+    auth_token_secret: str | None = None
+    auth_session_ttl_minutes: int = 60
+    auth_admin_username: str = "admin"
+    auth_admin_password: str = "veritas-admin-local"
+    auth_investigator_username: str = "investigator"
+    auth_investigator_password: str = "veritas-investigator-local"
+    validator_mtls_enabled: bool = False
+    validator_mtls_ca_cert: Path | None = None
+    validator_mtls_client_cert: Path | None = None
+    validator_mtls_client_key: Path | None = None
+    registry_authority_signing_hook: str | None = None
+    deployment_profile: str = "local_demo"
+    clock_trust_note: str | None = None
 
 
 def load_settings() -> Settings:
@@ -81,6 +94,14 @@ def load_settings() -> Settings:
         "VERITAS_CORS_ORIGINS",
         "http://localhost:5173,http://127.0.0.1:5173",
     )
+    mtls_enabled = (
+        os.getenv("VERITAS_VALIDATOR_MTLS_ENABLED", "").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+    mtls_ca_raw = os.getenv("VERITAS_VALIDATOR_MTLS_CA_CERT", "").strip()
+    mtls_cert_raw = os.getenv("VERITAS_VALIDATOR_MTLS_CLIENT_CERT", "").strip()
+    mtls_key_raw = os.getenv("VERITAS_VALIDATOR_MTLS_CLIENT_KEY", "").strip()
+    default_tls_dir = validators_dir / "tls"
 
     return Settings(
         app_name=os.getenv("VERITAS_APP_NAME", "VERITAS"),
@@ -101,6 +122,35 @@ def load_settings() -> Settings:
         genesis_config_path=genesis_config_path,
         registry_authority_dir=registry_authority_dir,
         ledger_request_timeout_seconds=ledger_timeout,
+        auth_token_secret=os.getenv("VERITAS_AUTH_SECRET") or None,
+        auth_session_ttl_minutes=int(os.getenv("VERITAS_AUTH_TTL_MINUTES", "60")),
+        auth_admin_username=os.getenv("VERITAS_ADMIN_USERNAME", "admin").strip().lower(),
+        auth_admin_password=os.getenv("VERITAS_ADMIN_PASSWORD", "veritas-admin-local"),
+        auth_investigator_username=os.getenv("VERITAS_INVESTIGATOR_USERNAME", "investigator")
+        .strip()
+        .lower(),
+        auth_investigator_password=os.getenv(
+            "VERITAS_INVESTIGATOR_PASSWORD", "veritas-investigator-local"
+        ),
+        validator_mtls_enabled=mtls_enabled,
+        validator_mtls_ca_cert=(
+            _resolve_repo_path(mtls_ca_raw)
+            if mtls_ca_raw
+            else (default_tls_dir / "ca_cert.pem" if mtls_enabled else None)
+        ),
+        validator_mtls_client_cert=(
+            _resolve_repo_path(mtls_cert_raw)
+            if mtls_cert_raw
+            else (default_tls_dir / "coordinator_cert.pem" if mtls_enabled else None)
+        ),
+        validator_mtls_client_key=(
+            _resolve_repo_path(mtls_key_raw)
+            if mtls_key_raw
+            else (default_tls_dir / "coordinator_key.pem" if mtls_enabled else None)
+        ),
+        registry_authority_signing_hook=os.getenv("VERITAS_REGISTRY_AUTHORITY_SIGNING_HOOK") or None,
+        deployment_profile=os.getenv("VERITAS_DEPLOYMENT_PROFILE", "local_demo").strip() or "local_demo",
+        clock_trust_note=os.getenv("VERITAS_CLOCK_TRUST_NOTE") or None,
         cors_origins=tuple(_parse_cors_origins(cors_raw)),
     )
 

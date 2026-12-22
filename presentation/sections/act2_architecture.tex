@@ -1,0 +1,110 @@
+% =============================================================================
+% Act 2 — Inside the System: Local Setup & Roles (Slides 5–7)
+% =============================================================================
+\setveritasact{INSIDE THE SYSTEM}
+
+% -----------------------------------------------------------------------------
+% Slide 5: Complete Local Architecture
+% -----------------------------------------------------------------------------
+\begin{frame}{Everything Runs Locally — Zero Cloud Needed}{System Architecture}
+  \begin{veritaspanel}[veritasAccent]
+    \centering
+    \vspace{1mm}
+    \input{figures/arch_local_system}
+  \end{veritaspanel}
+
+  \vspace{3.5mm}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{veritaspanel}[veritasInfo]
+        {\fontsize{8.6}{10.8}\selectfont
+          \textbf{Web App + Backend (\texttt{:5173}, \texttt{:8000}):} Manages users, PDF locking, \texttt{.zip} bundles, and leak checks.}
+      \end{veritaspanel}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{veritaspanel}[veritasSuccess]
+        {\fontsize{8.6}{10.8}\selectfont
+          \textbf{4 Validators + Offline Desktop App:} Validators protect records; Desktop keeps secret keys offline.}
+      \end{veritaspanel}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 5: Everything runs locally on 127.0.0.1. Notice the dashed line to the Desktop App: it stays completely offline and only exchanges .zip packages and JSON files manually.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 6: Three Distinct Roles
+% -----------------------------------------------------------------------------
+\begin{frame}{Three Simple Roles With Clear Boundaries}{Who Does What}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasAccent]{Administrator (Web)}{50mm}
+        \veritasbadge{veritasAccentSubtle}{veritasAccentDark}{Locks \& Sends Files}
+        \vspace{5pt}\par
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Adds recipients using only their public key file.
+          \item Locks PDFs and sends each user a \texttt{.zip}.
+          \item Records receipts on the ledger and revokes users.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasSuccess]{Recipient (Desktop)}{50mm}
+        \veritasbadge{veritasSuccessSubtle}{veritasSuccess}{Unlocks Offline}
+        \vspace{5pt}\par
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Creates and stores private keys safely on their PC.
+          \item Unlocks only their own \texttt{.zip} package.
+          \item Saves watermarked PDF + exports signed receipt.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{veritasbox}[veritasInfo]{Investigator (Web)}{50mm}
+        \veritasbadge{veritasInfoSubtle}{veritasInfo}{Checks Leaked Files}
+        \vspace{5pt}\par
+        \begin{itemize}\setlength{\itemsep}{5.5pt}
+          \item Uploads a suspected leaked PDF to scan it.
+          \item Checks the full proof chain step by step.
+          \item Downloads the final forensic PDF report.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 6: Each person has clear limits: the Admin never touches private keys, Recipients only see their own files, and Investigators only accuse when cryptographic proof passes.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% Slide 7: Storage Layout & Zero-Plaintext Rule
+% -----------------------------------------------------------------------------
+\begin{frame}{No Raw PDFs or Private Keys Saved on the Server}{Server Privacy}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.54\textwidth}
+      \begin{veritasbox}[veritasAccent]{How Server Data Stays Safe}{50mm}
+        \begin{itemize}\setlength{\itemsep}{6pt}
+          \item \textbf{Locked at once:} Uploaded PDFs are encrypted immediately in memory into \texttt{.enc} files.
+          \item \textbf{Originals removed:} Raw secret PDFs are never saved inside server folders.
+          \item \textbf{Clean scans:} Suspected leaked PDFs are scanned in memory only—never saved.
+        \end{itemize}
+      \end{veritasbox}
+    \end{column}
+    \begin{column}{0.43\textwidth}
+      \begin{veritascallout}{veritasSuccessSubtle}{veritasSuccess!40!veritasBorder}{veritasSuccess}{Live Server Check: 0 PDFs}{50mm}
+        {\fontsize{7.8}{9.8}\selectfont\color{veritasInk}Only locked data sits on the server:}\\[4pt]
+        {\fontsize{7.3}{9.4}\selectfont\ttfamily\color{veritasInkSecondary}
+          storage/database/\\
+          storage/encrypted\_documents/*.enc\\
+          storage/validators/\\
+          storage/registry\_authority/}
+        \vspace{6pt}\par
+        \begin{veritaspanel}[veritasAccent]
+          {\fontsize{7.4}{9.2}\selectfont\ttfamily\bfseries\$ find storage/ -name "*.pdf"\\
+          \color{veritasSuccess}(returns 0 files)}
+        \end{veritaspanel}
+      \end{veritascallout}
+    \end{column}
+  \end{columns}
+
+  \note{Slide 7: When we run "find storage/ -name '*.pdf'" live during the demo, it returns 0 files—proving neither original uploads nor suspected leaks sit as readable PDFs on disk.}
+\end{frame}

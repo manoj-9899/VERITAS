@@ -1,6 +1,6 @@
-import { Bell, ChevronDown, Lock, Menu, PlusCircle, RefreshCw } from "lucide-react";
+import { Bell, Lock, LogOut, Menu, PlusCircle, RefreshCw, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useLocation } from "react-router";
 
 const CONNECTION_LABELS = {
   connected: "Backend Online",
@@ -16,7 +16,7 @@ const CONNECTION_DOT = {
 
 /**
  * Sticky Light Editorial top bar with contextual breadcrumb, live connectivity pill,
- * enclave status popover, role switcher, and primary workflow action.
+ * enclave status popover, verified backend role indicator, sign-out control, and primary CTA.
  */
 export function TopHeader({
   pageTitle,
@@ -26,31 +26,28 @@ export function TopHeader({
   onOpenMobileMenu,
   isMobileMenuOpen,
   onRefreshHealth,
+  authUser = null,
+  onSignOut = null,
 }) {
   const location = useLocation();
-  const navigate = useNavigate();
-  const isInvestigator = location.pathname.startsWith("/investigations");
+  const isInvestigator = authUser?.role
+    ? authUser.role === "investigator"
+    : location.pathname.startsWith("/investigations");
   const isReportDetail = location.pathname.startsWith("/investigations/reports/");
   const roleLabel = isInvestigator ? "Investigator" : "Administrator";
 
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const statusRef = useRef(null);
-  const roleRef = useRef(null);
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (statusRef.current && !statusRef.current.contains(event.target)) {
         setStatusMenuOpen(false);
       }
-      if (roleRef.current && !roleRef.current.contains(event.target)) {
-        setRoleMenuOpen(false);
-      }
     };
     const handleEscape = (event) => {
       if (event.key === "Escape") {
         setStatusMenuOpen(false);
-        setRoleMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
@@ -106,7 +103,7 @@ export function TopHeader({
         </nav>
       </div>
 
-      {/* Right: Status Pill, Enclave Status Popover, Single Role Switcher, Primary CTA */}
+      {/* Right: Status Pill, Enclave Status Popover, Verified Session Role, Sign Out, Primary CTA */}
       <div className="flex flex-wrap items-center gap-2" aria-live="polite">
         <button
           type="button"
@@ -121,10 +118,7 @@ export function TopHeader({
         <div ref={statusRef} className="relative">
           <button
             type="button"
-            onClick={() => {
-              setRoleMenuOpen(false);
-              setStatusMenuOpen((v) => !v);
-            }}
+            onClick={() => setStatusMenuOpen((v) => !v)}
             aria-label="System notifications and enclave status"
             aria-expanded={statusMenuOpen}
             className="relative inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E5DE] bg-[#FFFFFF] text-[#69736D] transition-colors hover:bg-[#F0EFE9] hover:text-[#202824]"
@@ -165,13 +159,17 @@ export function TopHeader({
                 )}
               </div>
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E5E5DE] pt-2.5">
-                <Link
-                  to="/settings"
-                  onClick={() => setStatusMenuOpen(false)}
-                  className="text-[11px] font-medium text-[#347A6A] hover:text-[#286454]"
-                >
-                  Open Settings →
-                </Link>
+                {!isInvestigator ? (
+                  <Link
+                    to="/settings"
+                    onClick={() => setStatusMenuOpen(false)}
+                    className="text-[11px] font-medium text-[#347A6A] hover:text-[#286454]"
+                  >
+                    Open Settings →
+                  </Link>
+                ) : (
+                  <span className="text-[11px] text-[#929A94]">Server-verified session</span>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -188,61 +186,32 @@ export function TopHeader({
           )}
         </div>
 
-        <div ref={roleRef} className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setStatusMenuOpen(false);
-              setRoleMenuOpen((v) => !v);
-            }}
-            aria-label="Switch console role"
-            aria-expanded={roleMenuOpen}
-            className="vt-btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-xs text-[#202824]"
-          >
-            <span>{roleLabel}</span>
-            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-[#69736D]" />
-          </button>
-
-          {roleMenuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 mt-2 w-48 rounded-lg border border-[#E5E5DE] bg-[#FFFFFF] p-1 shadow-lg"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  navigate("/");
-                  setRoleMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
-                  !isInvestigator
-                    ? "bg-[#E8F1ED] font-medium text-[#202824]"
-                    : "text-[#69736D] hover:bg-[#F0EFE9] hover:text-[#202824]"
-                }`}
-              >
-                <span>Administrator</span>
-                {!isInvestigator && <span className="h-1.5 w-1.5 rounded-full bg-[#347A6A]" />}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  navigate("/investigations");
-                  setRoleMenuOpen(false);
-                }}
-                className={`mt-0.5 flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
-                  isInvestigator
-                    ? "bg-[#E8F1ED] font-medium text-[#202824]"
-                    : "text-[#69736D] hover:bg-[#F0EFE9] hover:text-[#202824]"
-                }`}
-              >
-                <span>Investigator</span>
-                {isInvestigator && <span className="h-1.5 w-1.5 rounded-full bg-[#347A6A]" />}
-              </button>
-            </div>
+        {/* Authenticated Server-Verified Role Indicator */}
+        <div
+          aria-label="Authenticated operator role"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#347A6A]/25 bg-[#E8F1ED] px-2.5 text-xs font-medium text-[#202824]"
+        >
+          <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-[#347A6A]" />
+          <span>{roleLabel}</span>
+          {authUser?.username && (
+            <span className="hidden font-mono text-[11px] text-[#69736D] sm:inline">
+              · {authUser.username}
+            </span>
           )}
         </div>
+
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            aria-label="Sign out"
+            title="Sign out and switch operator role"
+            className="vt-btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-xs text-[#69736D] hover:text-[#202824]"
+          >
+            <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
+        )}
 
         {isInvestigator ? (
           <Link

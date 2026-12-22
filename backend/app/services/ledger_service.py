@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import importlib
 import json
+from pathlib import Path
+import subprocess
 from typing import Any
 from uuid import UUID
 
@@ -36,14 +39,17 @@ from ledger.exceptions import (
     ProposalValidationError,
     QuorumError,
     ValidatorIdentityError,
+    ValidatorTLSError,
     VoteLockConflictError,
 )
 from ledger.keystore import load_genesis_config, load_registry_authority_identity
+from ledger.tls import ValidatorMTLSConfig
 from shared.ledger import (
     LEDGER_CHAIN_ID,
     REGISTRY_SNAPSHOT_VERSION,
     CommittedLedgerBlock,
     GenesisConfig,
+    LedgerValidationError,
     QuorumCertificate,
     SignedRegistrySnapshot,
     TrustedDistributionEntry,
@@ -52,6 +58,7 @@ from shared.ledger import (
     TrustedRegistrySnapshot,
     sign_registry_snapshot,
     verify_quorum_certificate,
+    verify_signed_registry_snapshot,
 )
 from shared.provenance import SignedProvenanceRecord, normalize_utc_timestamp
 
@@ -71,17 +78,90 @@ def _load_genesis(settings: Settings) -> GenesisConfig:
         ) from exc
 
 
+def build_mtls_config(settings: Settings) -> ValidatorMTLSConfig:
+    """Resolve validator mTLS settings from backend runtime configuration."""
+    return ValidatorMTLSConfig(
+        enabled=settings.validator_mtls_enabled,
+        ca_cert_path=settings.validator_mtls_ca_cert,
+        cert_path=settings.validator_mtls_client_cert,
+        key_path=settings.validator_mtls_client_key,
+    )
+
+
 def _build_coordinator(
     settings: Settings,
     *,
     client_factory: ClientFactory | None = None,
 ) -> tuple[GenesisConfig, LedgerCoordinator]:
     genesis = _load_genesis(settings)
-    return genesis, LedgerCoordinator(
-        genesis,
-        timeout_seconds=settings.ledger_request_timeout_seconds,
-        client_factory=client_factory,
-    )
+    try:
+        return genesis, LedgerCoordinator(
+            genesis,
+            timeout_seconds=settings.ledger_request_timeout_seconds,
+            client_factory=client_factory,
+            mtls_config=build_mtls_config(settings),
+        )
+    except ValidatorTLSError as exc:
+        raise VeritasAPIError(
+            str(exc),
+            code="LEDGER_VERIFICATION_FAILED",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        ) from exc
+
+
+def _sign_snapshot_via_hook(
+    hook_spec: str,
+    snapshot: TrustedRegistrySnapshot,
+    genesis_config: GenesisConfig,
+) -> SignedRegistrySnapshot:
+    """Invoke an offline external signer (callable `mod:func` or executable script)."""
+    try:
+        if ":" in hook_spec and not Path(hook_spec).exists():
+            mod_name, func_name = hook_spec.split(":", 1)
+            fn = getattr(importlib.import_module(mod_name), func_name)
+            signed_raw = fn(snapshot.to_dict(), genesis_config.to_dict())
+            signed = (
+                signed_raw
+                if isinstance(signed_raw, SignedRegistrySnapshot)
+                else SignedRegistrySnapshot.from_dict(signed_raw)
+            )
+        else:
+            hook_path = Path(hook_spec).resolve()
+            if not hook_path.is_file():
+                raise ValidatorIdentityError(
+                    f"Registry authority signing hook executable not found: {hook_path}"
+                )
+            proc = subprocess.run(
+                [str(hook_path)],
+                input=json.dumps(snapshot.to_dict()),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if proc.returncode != 0:
+                raise ValidatorIdentityError(
+                    f"Registry authority signing hook failed ({proc.returncode}): {proc.stderr.strip()}"
+                )
+            stdout_text = proc.stdout.strip()
+            json_start = stdout_text.find("{")
+            if json_start == -1:
+                raise ValidatorIdentityError(
+                    "Registry authority signing hook returned empty or non-JSON output."
+                )
+            signed = SignedRegistrySnapshot.from_dict(json.loads(stdout_text[json_start:]))
+
+        if not verify_signed_registry_snapshot(signed, genesis_config):
+            raise ValidatorIdentityError(
+                "Registry authority signing hook returned an invalid or mismatched signature."
+            )
+        return signed
+    except ValidatorIdentityError:
+        raise
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError, LedgerValidationError) as exc:
+        raise ValidatorIdentityError(
+            f"Offline registry authority signing hook error: {exc}"
+        ) from exc
 
 
 def build_signed_registry_snapshot(
@@ -91,18 +171,6 @@ def build_signed_registry_snapshot(
     genesis_config: GenesisConfig,
 ) -> SignedRegistrySnapshot:
     """Export current registered recipients, document hashes, and distributions as a signed snapshot."""
-    try:
-        authority = load_registry_authority_identity(
-            settings.registry_authority_dir,
-            genesis_config,
-        )
-    except ValidatorIdentityError as exc:
-        raise VeritasAPIError(
-            str(exc),
-            code="REGISTRY_AUTHORITY_UNAVAILABLE",
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        ) from exc
-
     recipients = db.scalars(select(Recipient)).all()
     documents = db.scalars(select(Document)).all()
     distributions = db.scalars(select(DocumentDistribution)).all()
@@ -147,6 +215,32 @@ def build_signed_registry_snapshot(
         documents=doc_entries,
         distributions=dist_entries,
     )
+    if settings.registry_authority_signing_hook:
+        try:
+            return _sign_snapshot_via_hook(
+                settings.registry_authority_signing_hook,
+                snapshot,
+                genesis_config,
+            )
+        except ValidatorIdentityError as exc:
+            raise VeritasAPIError(
+                str(exc),
+                code="REGISTRY_AUTHORITY_UNAVAILABLE",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            ) from exc
+
+    try:
+        authority = load_registry_authority_identity(
+            settings.registry_authority_dir,
+            genesis_config,
+        )
+    except ValidatorIdentityError as exc:
+        raise VeritasAPIError(
+            str(exc),
+            code="REGISTRY_AUTHORITY_UNAVAILABLE",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        ) from exc
+
     return sign_registry_snapshot(
         snapshot,
         authority_id=authority.authority_id,
@@ -370,6 +464,8 @@ def anchor_provenance_events(
             http_code, err_code = status.HTTP_409_CONFLICT, "LEDGER_CONFLICT"
         elif isinstance(exc, ProposalValidationError):
             http_code, err_code = status.HTTP_422_UNPROCESSABLE_CONTENT, "LEDGER_PROPOSAL_REJECTED"
+        elif isinstance(exc, ValidatorTLSError):
+            http_code, err_code = status.HTTP_503_SERVICE_UNAVAILABLE, "LEDGER_VERIFICATION_FAILED"
         elif isinstance(exc, QuorumError):
             http_code, err_code = status.HTTP_503_SERVICE_UNAVAILABLE, "LEDGER_QUORUM_UNREACHABLE"
         elif isinstance(exc, ChainTamperError):
@@ -387,6 +483,12 @@ def list_ledger_blocks(
     genesis, coordinator = _build_coordinator(settings, client_factory=client_factory)
     try:
         raw_blocks = coordinator.fetch_all_blocks()
+    except ValidatorTLSError as exc:
+        raise VeritasAPIError(
+            str(exc),
+            code="LEDGER_VERIFICATION_FAILED",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        ) from exc
     except LedgerError as exc:
         raise VeritasAPIError(
             str(exc),
@@ -519,6 +621,7 @@ def verify_ledger_cluster(
         conflict_detected=bool(report["conflict_detected"]),
         backend_receipt_mismatch=backend_mismatch,
         tampered_validators=list(report["tampered_validators"]),
+        tls_failed_validators=list(report.get("tls_failed_validators", [])),
         unreachable_validators=list(report["unreachable_validators"]),
         reachable_verified_count=int(report["reachable_verified_count"]),
         quorum_threshold=genesis.quorum_threshold,

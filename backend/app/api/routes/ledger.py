@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends
 from sqlalchemy.orm import Session
 
+from backend.app.core.auth import require_role
 from backend.app.core.config import Settings, get_settings
 from backend.app.db.session import get_db
 from backend.app.schemas.ledger import (
@@ -35,6 +36,7 @@ def get_ledger_client_factory() -> ClientFactory | None:
     "/status",
     response_model=LedgerStatusResponse,
     summary="Inspect 4-validator ledger tip, quorum readiness, and provenance counts",
+    dependencies=[Depends(require_role("administrator", "investigator"))],
 )
 def get_ledger_status(
     db: Session = Depends(get_db),
@@ -48,6 +50,7 @@ def get_ledger_status(
     "/validators",
     response_model=ValidatorsStatusResponse,
     summary="Inspect health, public-key fingerprints, and heights of all 4 validators",
+    dependencies=[Depends(require_role("administrator"))],
 )
 def get_validators(
     settings: Settings = Depends(get_settings),
@@ -60,6 +63,7 @@ def get_validators(
     "/blocks",
     response_model=LedgerBlockListResponse,
     summary="List committed ledger blocks and 3-of-4 certificate summaries",
+    dependencies=[Depends(require_role("administrator"))],
 )
 def list_blocks(
     settings: Settings = Depends(get_settings),
@@ -71,6 +75,7 @@ def list_blocks(
 @router.get(
     "/blocks/{height}",
     summary="Inspect full committed block, quorum certificate, and events at a block height",
+    dependencies=[Depends(require_role("administrator"))],
 )
 def get_block_detail(
     height: int,
@@ -86,6 +91,7 @@ def get_block_detail(
     "/events/{event_id}",
     response_model=LedgerEventStatusResponse,
     summary="Inspect anchoring status and 3-of-4 quorum receipt for a provenance event",
+    dependencies=[Depends(require_role("administrator"))],
 )
 def get_event_status(
     event_id: UUID,
@@ -98,6 +104,7 @@ def get_event_status(
     "/anchor",
     response_model=LedgerAnchorResponse,
     summary="Anchor pending verified provenance events via 3-of-4 validator quorum",
+    dependencies=[Depends(require_role("administrator"))],
 )
 def anchor_pending_events(
     payload: LedgerAnchorRequest | None = Body(default=None),
@@ -115,6 +122,7 @@ def anchor_pending_events(
     "/verify",
     response_model=LedgerVerifyResponse,
     summary="Run full hash-chain, Merkle root, and 3-of-4 ML-DSA-65 certificate verification across all validators",
+    dependencies=[Depends(require_role("administrator", "investigator"))],
 )
 def verify_cluster(
     db: Session = Depends(get_db),

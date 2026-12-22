@@ -188,14 +188,34 @@ test("investigationsApi builds expected endpoints and normalizes backend/network
   });
   assert.equal(serverErr.code, "UPLOAD_TOO_LARGE");
   assert.equal(serverErr.status, 413);
+
+  const authErr = normalizeApiError({
+    response: { status: 401, data: { error: { code: "UNAUTHORIZED", message: "Authentication required." } } },
+  });
+  assert.equal(authErr.status, 401);
+  assert.equal(authErr.isAuthError, true);
+
+  const forbiddenErr = normalizeApiError({
+    response: { status: 403, data: { error: { code: "FORBIDDEN", message: "Role forbidden." } } },
+  });
+  assert.equal(forbiddenErr.status, 403);
+  assert.equal(forbiddenErr.isForbiddenError, true);
 });
 
-test("Sidebar scopes navigation strictly to active role and keeps a single role switcher in TopHeader", async () => {
+test("Sidebar scopes navigation strictly to authenticated role and TopHeader renders verified session role + sign out", async () => {
   const { Sidebar } = await vite.ssrLoadModule("/src/components/layout/Sidebar.jsx");
   const { TopHeader } = await vite.ssrLoadModule("/src/components/layout/TopHeader.jsx");
+  const { LoginPage } = await vite.ssrLoadModule("/src/pages/LoginPage.jsx");
+
+  const adminUser = { id: "u-admin", username: "admin", display_name: "VERITAS Administrator", role: "administrator" };
+  const invUser = { id: "u-inv", username: "investigator", display_name: "VERITAS Investigator", role: "investigator" };
 
   const adminSidebarHtml = renderToStaticMarkup(
-    React.createElement(StaticRouter, { location: "/" }, React.createElement(Sidebar))
+    React.createElement(
+      StaticRouter,
+      { location: "/" },
+      React.createElement(Sidebar, { authUser: adminUser })
+    )
   );
   for (const label of [
     "Overview",
@@ -213,7 +233,11 @@ test("Sidebar scopes navigation strictly to active role and keeps a single role 
   assert.equal(adminSidebarHtml.includes("Switch"), false);
 
   const invSidebarHtml = renderToStaticMarkup(
-    React.createElement(StaticRouter, { location: "/investigations" }, React.createElement(Sidebar))
+    React.createElement(
+      StaticRouter,
+      { location: "/investigations" },
+      React.createElement(Sidebar, { authUser: invUser })
+    )
   );
   for (const label of ["Investigator Overview", "New Investigation", "Investigation History"]) {
     assert.ok(invSidebarHtml.includes(label), `Missing investigator sidebar item: ${label}`);
@@ -234,14 +258,32 @@ test("Sidebar scopes navigation strictly to active role and keeps a single role 
         isMobileMenuOpen: false,
         onOpenMobileMenu: () => {},
         onRefreshHealth: () => {},
+        authUser: invUser,
+        onSignOut: () => {},
       })
     )
   );
-  assert.ok(headerHtml.includes("Switch console role"));
+  assert.equal(headerHtml.includes("Switch console role"), false);
   assert.ok(headerHtml.includes("Investigator"));
+  assert.ok(headerHtml.includes("Sign Out"));
   assert.ok(headerHtml.includes("History"));
   assert.ok(headerHtml.includes("Attribution Report Details"));
   assert.ok(headerHtml.includes("New Investigation"));
+
+  const loginHtml = renderToStaticMarkup(
+    React.createElement(
+      StaticRouter,
+      { location: "/" },
+      React.createElement(LoginPage, {
+        onSignIn: async () => {},
+        connectionState: "connected",
+        onRefreshHealth: () => {},
+      })
+    )
+  );
+  assert.ok(loginHtml.includes("Authenticate Operator Role"));
+  assert.ok(loginHtml.includes("Sign In to VERITAS"));
+  assert.ok(loginHtml.includes("Backend Online"));
 });
 
 test("NewInvestigationPage renders upload zone, non-retention policy, and no stale report", async () => {

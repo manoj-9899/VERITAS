@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from backend.app.api.routes.ledger import get_ledger_client_factory
+from backend.app.core.auth import require_role
 from backend.app.core.config import Settings, get_settings
 from backend.app.db.session import get_db
 from backend.app.schemas.investigation import (
@@ -19,7 +20,11 @@ from backend.app.schemas.investigation import (
 from backend.app.services import attribution_service
 from ledger.coordinator import ClientFactory
 
-router = APIRouter(prefix="/investigations", tags=["Investigations"])
+router = APIRouter(
+    prefix="/investigations",
+    tags=["Investigations"],
+    dependencies=[Depends(require_role("investigator"))],
+)
 
 
 @router.get(

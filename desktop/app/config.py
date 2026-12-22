@@ -26,6 +26,12 @@ def default_linux_data_dir() -> Path:
     return (base / DEFAULT_DIR_NAME).resolve()
 
 
+def default_require_receipt_commitment() -> bool:
+    """Resolve optional strict receipt-commitment policy from environment."""
+    raw = os.environ.get("VERITAS_REQUIRE_RECEIPT_COMMITMENT", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True)
 class DesktopConfig:
     """Runtime configuration for local desktop storage paths."""
@@ -34,6 +40,11 @@ class DesktopConfig:
     app_subtitle: str = APP_SUBTITLE
     app_version: str = APP_VERSION
     data_dir: Path | None = None
+    require_receipt_commitment: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.require_receipt_commitment and default_require_receipt_commitment():
+            object.__setattr__(self, "require_receipt_commitment", True)
 
     @property
     def resolved_data_dir(self) -> Path:

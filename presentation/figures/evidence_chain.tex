@@ -1,0 +1,18 @@
+% Slide 17 Diagram — Forensic Attribution Chain
+\begin{tikzpicture}
+  \node[veritas node, fill=veritasSurfaceAlt, minimum width=20.5mm, minimum height=9.5mm] (s1) at (0,0)
+    {\textbf{1. Leaked PDF}\\\fontsize{6.1}{7.3}\selectfont In-memory scan};
+  \node[veritas accent node, minimum width=22mm, minimum height=9.5mm] (s2) at (26.5mm,0)
+    {\textbf{2. Watermark}\\\fontsize{6.1}{7.3}\selectfont Extracted + ECC};
+  \node[veritas node, draw=veritasInfo, fill=veritasInfoSubtle, minimum width=22.5mm, minimum height=9.5mm] (s3) at (54mm,0)
+    {\textbf{\color{veritasInfo}3. Receipt}\\\fontsize{6.1}{7.3}\selectfont \texttt{ML-DSA-65} Key};
+  \node[veritas node, draw=veritasSuccess, fill=veritasSuccessSubtle, minimum width=22.5mm, minimum height=9.5mm] (s4) at (81.5mm,0)
+    {\textbf{\color{veritasSuccess}4. Block \#1}\\\fontsize{6.1}{7.3}\selectfont 3-of-4 Quorum};
+  \node[veritas node, draw=veritasSuccess, fill=veritasSurface, minimum width=20.5mm, minimum height=9.5mm] (s5) at (108mm,0)
+    {\textbf{5. Report}\\\fontsize{6.1}{7.3}\selectfont Hash Verified};
+
+  \draw[veritas arrow] (s1) -- (s2);
+  \draw[veritas arrow] (s2) -- (s3);
+  \draw[veritas arrow] (s3) -- (s4);
+  \draw[veritas arrow] (s4) -- (s5);
+\end{tikzpicture}

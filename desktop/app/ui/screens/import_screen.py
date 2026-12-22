@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from desktop.app.decryptor import (
     DecryptedDocumentResult,
     decrypt_verified_package,
+    mark_receipt_committed,
     sanitize_pdf_filename,
     save_verified_pdf,
 )
@@ -370,15 +371,24 @@ class ImportPackageScreen(QWidget):
             else:
                 self._set_state("Ready to decrypt")
 
+        require_commitment = self.vault_manager.config.require_receipt_commitment
+        receipt_committed = self._provenance_exported or (
+            self._decrypted_result is not None and self._decrypted_result.receipt_committed
+        )
+
         step1_mark = "✓" if self._parsed_package is not None else "1"
         step2_mark = "✓" if (unlocked and bound_id is not None) else "2"
         step3_mark = "✓" if (self._last_provenance_event_id is not None) else "3"
-        step4_mark = "✓" if (self._pdf_saved and self._provenance_exported) else "4"
+        step4_mark = "✓" if (self._pdf_saved and receipt_committed) else "4"
+        if require_commitment:
+            step4_label = "Export Receipt (Required) & Save PDF"
+        else:
+            step4_label = "Save PDF & Export Provenance JSON"
         self.steps_label.setText(
             f"[{step1_mark}] Select Package ZIP   →   "
             f"[{step2_mark}] Unlock Vault & Bind UUID   →   "
             f"[{step3_mark}] Decrypt & Embed Watermark   →   "
-            f"[{step4_mark}] Save PDF & Export Provenance JSON"
+            f"[{step4_mark}] {step4_label}"
         )
 
         can_decrypt = (
@@ -395,7 +405,12 @@ class ImportPackageScreen(QWidget):
             or self._current_state == "Decryption failed"
             or self._decrypted_result is not None
         )
-        self.save_pdf_btn.setEnabled(self._decrypted_result is not None and not is_busy)
+        can_save_pdf = (
+            self._decrypted_result is not None
+            and not is_busy
+            and (not require_commitment or receipt_committed)
+        )
+        self.save_pdf_btn.setEnabled(can_save_pdf)
         self.export_provenance_btn.setEnabled(
             self._last_provenance_event_id is not None and not is_busy
         )
@@ -463,7 +478,34 @@ class ImportPackageScreen(QWidget):
     def _on_decryption_succeeded(self, result: DecryptedDocumentResult) -> None:
         self._decrypted_result = result
         self._last_provenance_event_id = result.provenance_event_id
-        self._set_state("Final watermarked document ready to save")
+        self._pdf_saved = False
+        self._provenance_exported = bool(result.receipt_committed)
+        require_commitment = self.vault_manager.config.require_receipt_commitment
+
+        if require_commitment and not self._provenance_exported:
+            self._set_state("Receipt export required before saving watermarked PDF")
+            receipt_state_line = (
+                "Receipt Commitment: PENDING EXPORT (Required before saving PDF)  |  "
+                "Outbox Status: PENDING_UPLOAD"
+            )
+            feedback_msg = (
+                "Decryption, watermarking, and ML-DSA-65 outbox persistence succeeded. "
+                "Strict receipt commitment is enabled: click 'Export Signed Provenance JSON...' "
+                "first to unlock 'Save Watermarked PDF...'."
+            )
+        else:
+            self._set_state("Final watermarked document ready to save")
+            receipt_state_line = (
+                "Receipt Commitment: CONFIRMED"
+                if self._provenance_exported
+                else "Receipt Commitment: PENDING EXPORT (Saved in Outbox — PENDING_UPLOAD)"
+            )
+            feedback_msg = (
+                "Decryption, AEAD/SHA-256 integrity, session watermarking, watermark verification, "
+                "and ML-DSA-65 provenance signing & outbox persistence all succeeded. "
+                "Click 'Save Watermarked PDF...' or 'Export Signed Provenance JSON...'."
+            )
+
         self.summary_status_label.setText(
             f"Document: {result.title} — Decrypted, Watermarked ({result.watermark_status}) & Signed\n"
             f"Session Watermark ID: {result.watermark_id_hex}"
@@ -481,14 +523,10 @@ class ImportPackageScreen(QWidget):
         self.provenance_label.setText(
             f"Signed Provenance Event ID: {result.provenance_event_id}\n"
             f"ML-DSA-65 Signing Fingerprint: {result.signing_key_fingerprint[:16]}...  |  "
-            f"Outbox Status: PENDING_UPLOAD"
+            f"{receipt_state_line}"
         )
-        self._show_feedback(
-            "Decryption, AEAD/SHA-256 integrity, session watermarking, watermark verification, "
-            "and ML-DSA-65 provenance signing & outbox persistence all succeeded. "
-            "Click 'Save Watermarked PDF...' or 'Export Signed Provenance JSON...'."
-        )
-        self.save_pdf_btn.setEnabled(True)
+        self._show_feedback(feedback_msg)
+        self.save_pdf_btn.setEnabled(not require_commitment or self._provenance_exported)
         self.export_provenance_btn.setEnabled(True)
         self.decryption_recorded.emit()
 
@@ -543,6 +581,8 @@ class ImportPackageScreen(QWidget):
                 self._decrypted_result,
                 target,
                 allow_overwrite=allow_overwrite,
+                require_receipt_commitment=self.vault_manager.config.require_receipt_commitment,
+                outbox_store=self.outbox_store,
             )
             self.history_store.add_entry(
                 document_id=self._decrypted_result.document_id,
@@ -613,6 +653,19 @@ class ImportPackageScreen(QWidget):
                 allow_overwrite=allow_overwrite,
             )
             self._provenance_exported = True
+            if self._decrypted_result is not None:
+                self._decrypted_result = mark_receipt_committed(
+                    self._decrypted_result,
+                    outbox_store=self.outbox_store,
+                    exported_path=exported,
+                )
+                self.provenance_label.setText(
+                    f"Signed Provenance Event ID: {self._decrypted_result.provenance_event_id}\n"
+                    f"ML-DSA-65 Signing Fingerprint: {self._decrypted_result.signing_key_fingerprint[:16]}...  |  "
+                    f"Receipt Commitment: EXPORTED & CONFIRMED"
+                )
+                if self.vault_manager.config.require_receipt_commitment and not self._pdf_saved:
+                    self._set_state("Receipt committed — ready to save watermarked PDF")
             next_hint = (
                 "Next: Upload this receipt in Web Console → Audit Ledger → Import Provenance JSON."
                 if self._pdf_saved

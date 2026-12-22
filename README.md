@@ -1,205 +1,184 @@
 # VERITAS — Verified Encrypted Records, Immutable Tracking & Attribution System
 
-VERITAS is an **offline-first post-quantum secure document distribution and forensic leak attribution system** running locally on Ubuntu Linux. Designed for sensitive environments where cloud hosting and external network connectivity are unavailable or prohibited, VERITAS protects confidential PDFs through a layered cryptographic pipeline:
+VERITAS is an **offline-first, air-gapped post-quantum document distribution, cryptographic custody, and forensic leak attribution platform** running locally on Ubuntu Linux (`mode="offline"`). Designed for environments with zero dependency on external cloud KMS, external timestamping authorities, or public blockchains, VERITAS protects confidential PDFs through a multi-stage security pipeline:
 
-1. **Single-pass AES-256-GCM encryption** of uploaded documents paired with **per-recipient ML-KEM-768 key encapsulation envelopes** (`HKDF-SHA256` key derivation).
-2. **Offline recipient desktop key vault** (PySide6) where private `ML-KEM-768` decryption keys and `ML-DSA-65` signing keys are generated locally, sealed under `Argon2id + AES-256-GCM`, and **never leave the recipient device**.
-3. **Mandatory session-unique invisible forensic watermarking** (`pymupdf` + `opencv-python-headless` vectorized `8x8` mid-band 2D DCT with `Hamming(7,4)` interleaved ECC and `CRC-32` / optional `HMAC-SHA256`) embedded during local decryption before saving.
-4. **ML-DSA-65 signed decryption provenance** binding the document hash, watermarked PDF hash, session watermark ID, recipient key fingerprint, and cryptographic parameters.
-5. **Four-validator replicated provenance ledger** (`validator-1` through `validator-4`) enforcing a **3-of-4 ML-DSA-65 quorum certificate**, persistent per-height voting locks, signed Registry Authority snapshots, and offline catch-up synchronization.
-6. **Investigator Forensic Console** (React + Vite + Tailwind CSS + FastAPI attribution engine) for uploading a suspected leaked PDF and verifying watermark extraction, ML-DSA-65 provenance, and independent 3-of-4 validator ledger proofs.
+1. **Single-pass AES-256-GCM encryption** paired with **per-recipient ML-KEM-768 key encapsulation envelopes** (`HKDF-SHA256` key derivation), discarding plaintext PDFs from memory immediately after encryption.
+2. **Offline PySide6 recipient desktop client & isolated vault** (`XDG_DATA_HOME` / `~/.local/share/veritas-desktop/`), where `ML-KEM-768` decryption keys and `ML-DSA-65` signing keys are generated locally, sealed under `Argon2id + HKDF-SHA256 + AES-256-GCM` (`0700`/`0600`), and **never leave the recipient device**.
+3. **Vector- and text-preserving invisible forensic watermarking** (`pymupdf` + `opencv-python-headless` vectorized `8x8` DCT with `Hamming(7,4)` interleaved ECC, `CRC-32`, 2D periodic `20×28` tiling, orthogonal `(4, 1)-(1, 4)` synchronization pilots, optional keyed `carrier_auth_key` / payload `HMAC-SHA256`, and automatic per-page raster fallback).
+4. **Server-side RBAC & operator authentication** (`administrator` vs. `investigator` roles authenticated via SQLite `Argon2id` password hashes, signed bearer tokens + `HttpOnly` `veritas_session` cookies).
+5. **Four-validator replicated provenance ledger** (`validator-1`..`validator-4`) enforcing a **3-of-4 `ML-DSA-65` quorum certificate**, persistent vote locks, signed Registry Authority snapshots, optional mutual TLS (`mTLS`), and ledger-first forensic attribution fallback if SQLite state is cleared.
 
-> **Prototype & Educational Disclaimer:** VERITAS is an engineering prototype intended to demonstrate end-to-end post-quantum secure distribution and forensic attribution on a single machine. It has **not** undergone third-party cryptographic audit or formal security certification. See [Explicit Prototype Limitations & Security Assumptions](#explicit-prototype-limitations--security-assumptions) and [docs/threat_model.md](docs/threat_model.md).
+> **Operational Scope:** By default, services run on local loopback (`127.0.0.1`) for evaluation and single-host demonstration (`deployment_profile="local_demo"`). For hardened air-gapped or multi-host operation with mTLS and isolated Registry Authority signing hooks, see [docs/AIR_GAPPED_HARDENING.md](docs/AIR_GAPPED_HARDENING.md) and [docs/threat_model.md](docs/threat_model.md).
 
 ---
 
-## System Architecture
+## System Architecture & Security Controls
 
 ```mermaid
 flowchart LR
-    subgraph Admin["Backend & Admin Control Plane (127.0.0.1:8000)"]
-        API["FastAPI REST API"]
+    subgraph AuthRBAC["FastAPI Backend & Coordinator (127.0.0.1:8000)"]
+        Auth["Auth & RBAC (/api/auth/*, require_role)"]
+        API["Admin & Investigator REST Routes"]
         Enc["crypto_engine (AES-256-GCM + ML-KEM-768)"]
-        Store[("Encrypted Blobs & SQLite DB")]
-        Attr["Forensic Attribution Engine"]
+        Store[("Encrypted Blobs (.enc) & SQLite DB")]
+        Attr["Ledger-First Attribution Engine"]
     end
 
     subgraph Desktop["Offline Recipient Desktop App (PySide6)"]
-        Vault[("Argon2id + AES-256-GCM Vault")]
-        Dec["Decryptor + PyMuPDF/OpenCV DCT Watermark"]
-        Sign["ML-DSA-65 Provenance Signer"]
+        Vault[("XDG_DATA_HOME Vault (Argon2id + AES-256-GCM)")]
+        Dec["Decryptor + Vector-Preserving 8x8 DCT Watermark"]
+        Outbox["Provenance Outbox (0600, optional commitment guard)"]
     end
 
-    subgraph Quorum["4-Validator Replicated Ledger (127.0.0.1:8101..8104)"]
+    subgraph Quorum["4-Validator Replicated Ledger (127.0.0.1:8101..8104 HTTP or mTLS)"]
         V1["Validator 1"]
         V2["Validator 2"]
         V3["Validator 3"]
         V4["Validator 4"]
     end
 
-    UI["React Investigator Console (127.0.0.1:5173)"]
+    UI["React Web Console (127.0.0.1:5173)"]
 
     Vault -- "Public keys only" --> API
-    API --> Enc --> Store
+    Auth --> API --> Enc --> Store
     API -- "Offline .zip (shared ciphertext + ML-KEM envelope)" --> Dec
-    Vault --> Dec --> Sign
-    Sign -- "Signed DECRYPTION_PROVENANCE JSON" --> API
-    API -- "3-of-4 Propose / Vote / Commit" --> V1 & V2 & V3 & V4
-    UI -- "Suspected Leaked PDF" --> Attr
-    Attr -- "Verify Chain & Quorum Proofs" --> V1 & V2 & V3 & V4
+    Vault --> Dec --> Outbox
+    Outbox -- "ML-DSA-65 Signed DECRYPTION_PROVENANCE JSON" --> API
+    API -- "3-of-4 Propose / Vote / Commit (HTTP or mTLS)" --> V1 & V2 & V3 & V4
+    UI -- "Authenticated Session + Suspected Leaked PDF" --> Attr
+    Attr -- "SQLite Fast-Path + Validator Block Fallback" --> V1 & V2 & V3 & V4
 ```
 
----
+### Cryptography, Memory & Vault Isolation
+- **Post-Quantum & Symmetric Primitives (`crypto_engine/`):** `ML-KEM-768` (`liboqs`) for per-recipient key encapsulation, `ML-DSA-65` (`liboqs`) for recipient binding, decryption provenance signing, validator quorum votes, and Registry Authority snapshots, `HKDF-SHA256` for KEK/subkey derivation, and `AES-256-GCM` with canonical AAD for file and vault encryption.
+- **Zero Plaintext Persistence:** Backend PDF uploads are encrypted in memory, written solely as ciphertext blobs in `storage/encrypted_documents/`, and unencrypted plaintext buffers are released immediately (`find storage/ -name "*.pdf"` remains empty). Investigation uploads (`/api/investigations/attribute`) are streamed and analyzed purely in memory without saving suspect PDFs on disk.
+- **Desktop `XDG_DATA_HOME` Isolation:** Each desktop identity defaults to `~/.local/share/veritas-desktop/` (or any isolated path set via `XDG_DATA_HOME`, e.g., separate Alice and Bob vaults on one workstation). Private keys remain sealed in `identity_vault.json` (`0600`).
 
-## Technology Stack
-
-| Layer | Technologies |
-| --- | --- |
-| **Post-Quantum & Symmetric Cryptography (`crypto_engine/`)** | `liboqs-python` / `liboqs` (`ML-KEM-768`, `ML-DSA-65`), `cryptography` (`AES-256-GCM`, `HKDF-SHA256`, `SHA-256`, `HMAC-SHA256`) |
-| **Backend API & Coordinator (`backend/`)** | Python 3.12, FastAPI, Uvicorn, SQLAlchemy, SQLite, Pydantic v2, HTTPX, ReportLab |
-| **Recipient Desktop Application (`desktop/`)** | PySide6, `argon2-cffi` (`Argon2id`), local encrypted JSON vault, background `QThread` workers |
-| **Forensic PDF Watermarking (`watermark_engine/`)** | `pymupdf` (`fitz`), `opencv-python-headless`, `numpy`, `Hamming(7,4)` ECC + `CRC-32` + `8x8` 2D DCT |
-| **Replicated Ledger (`ledger/`, `shared/`)** | 4 independent FastAPI/Uvicorn validator HTTP servers bound to `127.0.0.1:8101..8104`, independent SQLite DBs, `ML-DSA-65` block certificates |
-| **Investigator Console (`frontend/`)** | React 19, Vite, Tailwind CSS, React Router, Axios, Lucide React |
-| **Testing** | Pytest, HTTPX, Node test runner (`frontend/tests/`) |
-
----
-
-## End-to-End Cryptographic Workflow
-
-1. **Offline Key Generation (Recipient Desktop):** The recipient initializes a passphrase-protected vault. The desktop client generates an `ML-KEM-768` keypair (encapsulation/decryption) and an `ML-DSA-65` keypair (signing/verification) locally, seals private keys with an `Argon2id`-derived `AES-256-GCM` KEK, and writes only public keys to `veritas_public_identity.json`.
-2. **Recipient Registration & Binding:** An administrator registers the recipient's `ML-KEM-768` and `ML-DSA-65` public keys via `POST /api/recipients`. The Registry Authority derives canonical SHA-256 key fingerprints; the recipient locally binds the returned UUID into their vault with an `ML-DSA-65` signature.
-3. **Single Encryption & Per-Recipient Envelopes:** When an administrator uploads a PDF (`POST /api/documents`), the backend generates one random 256-bit `CEK`, encrypts the PDF **once** with `AES-256-GCM` using canonical document AAD, computes original/ciphertext `SHA-256` hashes, discards plaintext from memory, and seals a separate `ML-KEM-768` + `HKDF-SHA256` key envelope for each authorized active recipient.
-4. **Offline Package Decryption & Forensic Watermarking:** The recipient imports their `.zip` package (`encrypted_document.bin`, `manifest.json`, `recipient_envelope.json`) in the desktop app, unlocks the vault, decapsulates the `CEK`, decrypts and integrity-checks the PDF (`original_sha256`), embeds a fresh CSPRNG 128-bit `watermark_id` across pages via `8x8` DCT coefficients + `Hamming(7,4)` ECC, re-extracts the watermark in memory to confirm `EXTRACTED`, and atomically saves only the watermarked PDF.
-5. **Signed Provenance & 3-of-4 Validator Anchoring:** Immediately upon verified decryption, the desktop client constructs a canonical `DECRYPTION_PROVENANCE` payload linking `document_id`, `recipient_id`, `session_id`, `watermark_id`, `original_sha256`, and `watermarked_sha256`, signs it with `ML-DSA-65`, and writes it to a `0600` local outbox. Once submitted (`POST /api/provenance`), the backend verifies the signature and `POST /api/ledger/anchor` collects signed votes from **at least 3 of 4** independent validators to commit an immutable hash-chained block.
-6. **Forensic Leak Attribution:** An investigator uploads a suspected leaked PDF to the **Investigator Console** (`http://127.0.0.1:5173/investigations/new`) or `POST /api/investigations/attribute`. The backend processes the PDF strictly in memory (never persisting uploaded suspect PDF bytes to disk), extracts `watermark_id`, matches the `DECRYPTION_PROVENANCE` event, re-verifies the recipient's `ML-DSA-65` signature against the registered public key, and queries the validator cluster to verify Merkle/block inclusion, chain continuity, and 3-of-4 quorum signatures before issuing a canonical `report_hash` report.
+### Server-Side Authentication & Role-Based Access Control (RBAC)
+- **Authentication Endpoints (`backend/app/api/routes/auth.py`):**
+  - `POST /api/auth/login` — verifies local `Argon2id`-hashed operator credentials in SQLite and issues both a short-lived signed bearer token (`access_token`) and an `HttpOnly` `veritas_session` cookie (`SameSite=Lax`).
+  - `POST /api/auth/logout` — revokes the active SQLite session record and clears `veritas_session`.
+  - `GET /api/auth/me` — returns the verified operator identity and role resolved server-side.
+- **Strict Route Enforcement (`require_role` in `backend/app/core/auth.py`):**
+  - Returns `401 Unauthorized` when missing/invalid/expired and `403 Forbidden` when role permissions do not match.
+  - **`administrator`:** `/api/recipients/*`, `/api/documents/*`, `/api/provenance/*`, and ledger mutation/detail routes (`/api/ledger/anchor`, `/api/ledger/blocks`, `/api/ledger/verify`, `/api/ledger/events/*`).
+  - **`investigator`:** Forensic routes under `/api/investigations/*` (PDF leak attribution, saved reports, evidence inspection, JSON/PDF export).
+  - **Shared authenticated telemetry:** `GET /api/ledger/status` and `GET /api/ledger/validators` allow both `administrator` and `investigator`.
+  - **Local Default Accounts (configurable via environment variables):**
+    - `admin` / `veritas-admin-local` (`VERITAS_ADMIN_USERNAME`, `VERITAS_ADMIN_PASSWORD`)
+    - `investigator` / `veritas-investigator-local` (`VERITAS_INVESTIGATOR_USERNAME`, `VERITAS_INVESTIGATOR_PASSWORD`)
+    - Session signing & TTL: `VERITAS_AUTH_SECRET`, `VERITAS_AUTH_TTL_MINUTES` (default `60`).
 
 ---
 
-## Trust Boundaries & Local Storage Layout
+## Vector-Preserving Watermarking & Geometric Resilience
 
-- **Backend Control Plane (`storage/database/veritas.db`, `storage/encrypted_documents/`):** Never stores recipient `ML-KEM-768` or `ML-DSA-65` private keys, vault passphrases, unwatermarked plaintext PDFs at rest, or uploaded leaked suspect PDFs. Encrypted `.enc` artifacts and DB parent directories use `0700`/`0600` local filesystem permissions.
-- **Recipient Vault (`~/.local/share/veritas-desktop/` or configured `desktop/data`):** Holds `identity_vault.json` (`0600`), `identity_binding.json`, `decryption_history.json`, and `provenance_outbox/` (`0600`). Requires vault passphrase unlock before decapsulating CEKs or signing provenance.
-- **Validator Cluster (`storage/validators/validator-{1..4}/`, `storage/registry_authority/`):** Each validator maintains an independent `keys/validator_private.json` (`0600`) and `ledger/validator.db` (`blocks`, `block_events`, `vote_state`). `genesis_config.json` and `registry_authority` keys are initialized once and never overwritten automatically.
+`watermark_engine/` embeds a unique, imperceptible session watermark during offline decryption without flattening normal PDFs into bitmaps:
+
+- **Vector & Selectable Text Preservation (`watermark_engine/pdf_pipeline.py`):** `_embed_into_new_doc` copies source pages via `out_doc.insert_pdf(src_doc)`, generates an adaptive luminance-delta RGBA overlay (`build_watermark_overlay_rgba` in `watermark_engine/dct.py`) leaving dark glyphs untouched, wraps graphics state (`page.wrap_contents()`), and inserts the overlay (`page.insert_image(..., overlay=True)`). `_page_overlay_agreement` verifies `>= 0.90` round-trip bit agreement; if an unusual PDF structure degrades overlay extraction, that page falls back explicitly to full-page raster embedding (`embed_bits_into_image`).
+- **2D Periodic Tiling & Synchronization Pilots (`watermark_engine/dct.py`):** Coded payload bits (`560`-bit `Hamming(7,4)` interleaved v2, `448`-bit v1 legacy compatibility) tile in a balanced 2D grid (`20×28` for v2, `16×28` for v1) inside symmetric mid-band `8×8` DCT pair `(3, 2)-(2, 3)` (`DEFAULT_STRENGTH = 14.0`). A sparse `1/4` subgrid synchronization pilot uses orthogonal pair `(4, 1)-(1, 4)` (`DEFAULT_SYNC_STRENGTH = 5.0`).
+- **Geometric Recovery & Keyed Carriers:** When direct `(0, 0)` extraction yields `NOT_FOUND` or `CORRUPTED`, `extract_soft_margins_with_geometric_recovery` searches `{0°, 90°, 180°, 270°}` orientations, sub-block crop phases `(dy, dx) ∈ [0..7]^2`, 2D circular FFT tile shifts, mild skew (`±3.5°` with `±0.25°` refinement), and scaling (`0.90–1.10×`). Callers can also supply an optional `carrier_auth_key` for HMAC-derived slot permutation/polarity masking in `dct.py` alongside `auth_key` / `require_auth` payload `HMAC-SHA256` verification. Distortions beyond recovery bounds return explicit `WATERMARK_NOT_FOUND` or `WATERMARK_CORRUPTED`.
+
+---
+
+## Receipt Custody Guard & Ledger-First Attribution
+
+### Offline Receipt Commitment Policy (`desktop/app/`)
+- Immediately upon verified decryption and watermark extraction, `decrypt_verified_package` creates an `ML-DSA-65` signed `DECRYPTION_PROVENANCE` event and writes it atomically (`0600`) to `provenance_outbox/` inside the vault directory before returning `DecryptedDocumentResult`.
+- Enabling **`require_receipt_commitment=True`** (`VERITAS_REQUIRE_RECEIPT_COMMITMENT=true` in environment or `DesktopConfig`) enforces exporting/confirming the signed receipt (`commit_provenance_receipt` / `mark_receipt_committed`) before `save_verified_pdf` and the desktop `ImportPackageScreen` unlock **Save Watermarked PDF**. Default mode remains `False` to preserve compatibility with standard local workflows.
+
+### Ledger-First Attribution & Fallback (`backend/app/services/attribution_service.py`)
+1. **SQLite Fast-Path + Validator-Block Fallback:** `attribute_pdf_bytes` extracts `watermark_id` and checks `ProvenanceEventRecord` in SQLite first. If no matching SQLite row exists (e.g., backend SQLite was cleared or rebuilt), `_load_and_audit_cluster_chains` audits genesis-to-tip block chains across `>= 3` reachable validators and `_scan_cluster_for_watermark` locates the committed `SignedProvenanceRecord` directly from validator blocks (`status="RECOVERED_FROM_LEDGER"`).
+2. **Signature & Registry Snapshot Verification:** `_verify_recipient_signature_and_registry` checks recipient `ML-DSA-65` public keys, document SHA-256 hashes, and distribution bindings from SQLite when present—or falls back to the block's genesis-verified `SignedRegistrySnapshot` (`TrustedRegistrySnapshot`) if SQLite tables are empty.
+3. **Explicit Outcome & Withheld States:** Returns `ATTRIBUTION_VERIFIED` only after passing watermark extraction, `ML-DSA-65` signature verification, Merkle inclusion, and 3-of-4 `QuorumCertificate` checks. Unverified or anomalous inputs explicitly withhold attribution via `WATERMARK_NOT_FOUND`, `WATERMARK_CORRUPTED`, `WATERMARK_FOUND_NO_EVENT`, `EVENT_NOT_ANCHORED`, `PROVENANCE_SIGNATURE_INVALID`, `AMBIGUOUS_MATCH`, `UNSUPPORTED_WATERMARK_VERSION`, `LEDGER_UNAVAILABLE`, or `LEDGER_VERIFICATION_FAILED`.
+4. **Trust Posture & Limitations:** Every `ForensicAttributionReport` hashes canonical evidence (`report_hash`) alongside `FORENSIC_LIMITATIONS` and a `trust_posture` block reporting `deployment_profile`, `registry_key_isolation`, `validator_transport`, `timestamp_source`, `external_tsa_present`, `clock_trust_note`, and `report_signing`.
+
+---
+
+## mTLS Transport & Air-Gapped Hardening
+
+By default, local development scripts launch validators on loopback HTTP (`http://127.0.0.1:8101..8104`). For hardened air-gapped or multi-host deployments (see **[docs/AIR_GAPPED_HARDENING.md](docs/AIR_GAPPED_HARDENING.md)** for full instructions):
+
+- **Cluster mTLS Setup:** Run `.venv/bin/python -m ledger.bootstrap --enable-mtls` to generate an offline ECDSA P-256 CA, per-validator certs, coordinator client cert, and `https://` endpoints in `genesis_config.json`.
+- **Enforced Validator & Coordinator TLS:** Start nodes with `.venv/bin/python -m ledger.node_server --validator-id validator-1 --mtls-enabled` (`--tls-ca-cert`, `--tls-cert`, `--tls-key` optional overrides) and configure backend `VERITAS_VALIDATOR_MTLS_ENABLED=true`, `VERITAS_VALIDATOR_MTLS_CA_CERT`, `VERITAS_VALIDATOR_MTLS_CLIENT_CERT`, `VERITAS_VALIDATOR_MTLS_CLIENT_KEY`. Peer verification failures or plain `http://` downgrades under mTLS fail explicitly with `ValidatorTLSError` / `LEDGER_VERIFICATION_FAILED`.
+- **Registry Authority Isolation & Clock Boundaries:** Configure `VERITAS_REGISTRY_AUTHORITY_DIR` outside `storage/` or pass `VERITAS_REGISTRY_AUTHORITY_SIGNING_HOOK` (offline signer executable or `module:callable`) to keep the Registry Authority `ML-DSA-65` private key off the backend host. Local UTC clocks (`VERITAS_CLOCK_TRUST_NOTE`) and backend-computed `report_hash` boundaries are explicitly recorded in `trust_posture`.
+
+---
+
+## Repository Structure
 
 ```text
 VERITAS/
-├── backend/            # FastAPI app, SQLAlchemy models, schemas, services, attribution engine
+├── backend/            # FastAPI routes, Auth/RBAC, SQLAlchemy models, services, attribution engine
 ├── crypto_engine/      # ML-KEM-768, ML-DSA-65, AES-256-GCM, HKDF-SHA256, SHA-256
-├── watermark_engine/   # Invisible 8x8 DCT + Hamming(7,4) + CRC-32 PDF watermarking
+├── watermark_engine/   # Vector/text-preserving 8x8 DCT + geometric sync + Hamming(7,4) + CRC-32
 ├── desktop/            # PySide6 recipient key vault, importer, decryptor, provenance outbox
-├── ledger/             # 4-node independent validator HTTP servers & 3-of-4 coordinator
-├── shared/             # Canonical provenance, block, quorum certificate & registry schemas
-├── frontend/           # React + Vite + Tailwind CSS operations & Investigator Console
+├── ledger/             # 4-node independent validator HTTP/mTLS servers, bootstrap PKI & coordinator
+├── shared/             # Canonical provenance, block, quorum certificate & registry snapshot schemas
+├── frontend/           # React 19 + Vite + Tailwind CSS Console (local self-hosted fonts)
 ├── scripts/            # setup.sh, start_all.sh, stop_all.sh, status.sh, run_demo.sh, etc.
-├── docs/               # Architecture, crypto, watermark, ledger, forensic & demo docs
-├── tests/              # Comprehensive Pytest integration & unit suites
+├── docs/               # Architecture, crypto, hardening, walkthrough & threat model docs
+├── tests/              # Pytest unit, integration, RBAC, mTLS, watermarking & Chrome E2E suites
 ├── storage/            # Runtime SQLite DBs, validator state, encrypted blobs, logs/PIDs (gitignored)
 └── requirements.txt    # Pinned Python runtime & test dependencies
 ```
 
 ---
 
-## Prerequisites & Local Setup
+## Prerequisites, Setup & Running Locally
 
-- **OS:** Ubuntu Linux (tested on Ubuntu with Python 3.12 and Node.js / npm)
-- **System Libraries:** Native `liboqs` shared library for `liboqs-python` (plus Qt/X11/Wayland desktop libraries if launching the PySide6 GUI)
-- **Localhost Only:** All services bind strictly to `127.0.0.1` (`8000` backend, `5173` frontend, `8101–8104` validators).
-
-Run the idempotent setup script from the repository root:
-
-```bash
-./scripts/setup.sh
-```
-
-`setup.sh` verifies Python `3.12+` / `.venv`, installs `requirements.txt` if packages are missing, verifies real `ML-KEM-768` and `ML-DSA-65` availability via `oqs`, installs `frontend/` npm packages if absent, prepares `.env` / `frontend/.env` without overwriting customized configs, and initializes the 4-validator cluster **only if** `storage/validators/genesis_config.json` does not already exist.
-
----
-
-## Running VERITAS Locally
-
-### Manage the Full Local Stack
-
-```bash
-./scripts/start_all.sh   # Starts validator-1..4 (8101..8104), backend (8000), frontend (5173)
-./scripts/status.sh      # Inspects live process PIDs, ports, /health, and ledger quorum status
-./scripts/stop_all.sh    # Cleanly stops only VERITAS-managed PIDs
-```
-
-### Individual Service Commands
-
-- **Validators only:** `./scripts/start_validators.sh` / `./scripts/stop_validators.sh` / `./scripts/status_validators.sh`
-- **Backend only:** `./scripts/start_backend.sh` (foreground `--reload` by default; pass `--daemon` for PID-tracked background mode) / `./scripts/stop_backend.sh`
-- **Frontend only:** `./scripts/start_frontend.sh` (foreground by default; pass `--daemon` for PID-tracked background mode) / `./scripts/stop_frontend.sh`
-- **Recipient Desktop App (GUI):** `./scripts/start_desktop.sh` (requires active X11/Wayland `DISPLAY` / `WAYLAND_DISPLAY`)
-
-### Local URLs
-
-- **Web Console & Investigator Forensic Console:** `http://127.0.0.1:5173`
-- **New Forensic Investigation UI:** `http://127.0.0.1:5173/investigations/new`
-- **Backend API & Interactive Swagger Docs:** `http://127.0.0.1:8000/docs`
-- **Backend Health Endpoint:** `http://127.0.0.1:8000/api/system/health`
-- **Validators 1–4 Health Endpoints:** `http://127.0.0.1:8101/health` .. `http://127.0.0.1:8104/health`
+- **OS:** Ubuntu Linux with Python `3.12+`, Node.js / npm, native `liboqs` shared library, and (for the desktop GUI) X11/Wayland graphical display libraries. Headless Chrome (`google-chrome` / `chromium`) is used optionally for the browser E2E test suite.
+- **Bootstrap:**
+  ```bash
+  ./scripts/setup.sh
+  ```
+- **Start / Inspect / Stop Local Loopback Stack:**
+  ```bash
+  ./scripts/start_all.sh   # Starts validator-1..4 (8101..8104), backend (8000), frontend (5173)
+  ./scripts/status.sh      # Inspects PIDs, ports, /health, and validator chain heights
+  ./scripts/stop_all.sh    # Cleanly stops VERITAS-managed PIDs
+  ```
+- **Individual Services:** `./scripts/start_validators.sh`, `./scripts/start_backend.sh [--daemon]`, `./scripts/start_frontend.sh [--daemon]`, `./scripts/start_desktop.sh` (`XDG_DATA_HOME=...` for isolated vaults; `VERITAS_REQUIRE_RECEIPT_COMMITMENT=true` to enforce receipt commitment before PDF save).
+- **Automated CLI Demo:** `./scripts/run_demo.sh` (or `./scripts/run_demo.sh --use-running-stack`).
+- **Local Web URLs:**
+  - **Web Console (`admin` & `investigator`):** `http://127.0.0.1:5173` (`/recipients`, `/documents`, `/distribution`, `/audit-ledger`, `/investigations`, `/investigations/new`, `/settings`)
+  - **Backend API & Docs:** `http://127.0.0.1:8000/docs` and `http://127.0.0.1:8000/api/system/health`
 
 ---
 
-## End-to-End Local Demonstration
-
-Execute the self-contained, repeatable cryptographic demo (isolated temporary workspace so persistent state is preserved):
+## Testing & Production Verification
 
 ```bash
-./scripts/run_demo.sh
-```
+# Full Python unit, integration, RBAC, ledger recovery, watermarking, mTLS & headless Chrome E2E suite (79 tests)
+QT_QPA_PLATFORM=offscreen .venv/bin/pytest -q
 
-Or run the workflow against an already-running stack started with `./scripts/start_all.sh`:
+# Focused mTLS / air-gap hardening or Chrome E2E suites individually
+QT_QPA_PLATFORM=offscreen .venv/bin/pytest tests/test_mtls_and_airgap_hardening.py tests/test_e2e_browser.py -v
 
-```bash
-./scripts/run_demo.sh --use-running-stack
-```
-
-See [docs/demo_guide.md](docs/demo_guide.md) for a step-by-step walkthrough of Steps A–J and interactive UI/Desktop demonstration instructions.
-
----
-
-## Running Tests & Production Build
-
-```bash
-# Full Python unit & end-to-end integration test suite (requires offscreen Qt if headless)
-QT_QPA_PLATFORM=offscreen .venv/bin/pytest -v
-
-# Frontend unit tests
+# Frontend React unit & RBAC console suite (9 tests)
 npm --prefix frontend test
 
-# Frontend production bundle check
+# Production frontend build check
 npm --prefix frontend run build
 ```
 
 ---
 
-## Explicit Prototype Limitations & Security Assumptions
+## Explicit Operational Boundaries
 
-1. **Single-Machine Prototype Deployment:** Validators 1–4, the coordinator backend, and storage directories reside on one localhost machine (`127.0.0.1`) rather than separate administrative and cryptographic hardware domains.
-2. **Trusted Genesis & Registry Authority:** Cluster security assumes secure execution of `ledger.bootstrap` (`./scripts/init_validators.sh`), intact `genesis_config.json`, and an uncompromised Registry Authority signing key when issuing registry snapshots.
-3. **3-of-4 Quorum Byzantine Bound:** Quorum block certificates tolerate at most **1 Byzantine or offline validator**; if **3 or more** validator private keys are compromised or collude, arbitrary blocks can be signed.
-4. **Recipient Key Possession vs. Human Intent:** A verified `ML-DSA-65` provenance signature proves that the registered recipient signing key decrypted and signed the event; it cannot determine whether a compromised endpoint, malware, or physical camera exfiltrated the file afterward.
-5. **Unkeyed Watermark Extraction Boundary:** Frequency-domain watermarks use a fixed embedding carrier without per-session cryptographic authentication inside the image signal itself (v2 optional `HMAC-SHA256` supports keyed binding when configured), so forensic certainty rests on combining extraction with the signed provenance record and 3-of-4 anchored ledger.
-6. **Watermark Robustness Limits:** Invisible `8x8` DCT watermarks tolerate moderate PDF re-saving and viewing, but aggressive raster cropping, rotation, heavy resizing, print-scan noise, or image stripping can degrade or destroy the embedded payload (`WATERMARK_CORRUPTED` or `WATERMARK_NOT_FOUND`).
-7. **System Clock & Backend Report Hash Boundaries:** Event, block, and report timestamps use local host UTC clocks rather than an external RFC 3161 TSA; attribution reports are SHA-256 hashed by the backend investigation service itself rather than independently validator-signed.
-
----
-
-## Troubleshooting
-
-- **Ports already occupied (`8000`, `5173`, `8101–8104`):** Startup scripts fail cleanly rather than killing unrelated software. Run `./scripts/status.sh` and `./scripts/stop_all.sh` to clear prior VERITAS-managed instances.
-- **Refusal to overwrite validators (`ValidatorIdentityError`):** `setup.sh` and `init_validators.sh` intentionally refuse to overwrite existing keys or chain history. Only reset intentionally if discarding local test chains.
-- **PySide6 GUI fails in SSH/headless terminal:** GUI launch requires a local graphical display (`DISPLAY` or `WAYLAND_DISPLAY`). Use `QT_QPA_PLATFORM=offscreen` for automated pytest suites.
-- **`liboqs` import failure:** Verify `liboqs` shared libraries are installed on Ubuntu and `LD_LIBRARY_PATH` (if custom-installed) resolves `liboqs.so`.
+1. **Single-Host Loopback vs. Split-Trust Multi-Host:** `./scripts/start_all.sh` defaults to `127.0.0.1` loopback HTTP; use `--enable-mtls`, isolated `VERITAS_REGISTRY_AUTHORITY_DIR` / `VERITAS_REGISTRY_AUTHORITY_SIGNING_HOOK`, and separate hosts/privileges for split-trust production hardening.
+2. **3-of-4 Byzantine Quorum Bound:** Quorum certificates tolerate at most 1 offline or compromised validator; 3 colluding validators can authorize arbitrary blocks.
+3. **Key Custody vs. Physical Endpoint Leaks:** Verified attribution proves possession of a registered recipient's `ML-DSA-65` private key during decryption and watermarking, not human intent or downstream analog leaks (camera photos, print-and-scan noise, >25° rotation, or heavy pixel stripping).
+4. **System Clocks & Report Signatures:** Timestamps reflect local host UTC clocks (`external_tsa_present: false`), and `ForensicAttributionReport` integrity relies on backend SHA-256 `report_hash` rather than external TSA notarization or validator co-signing.
 
 ---
 
 ## Detailed Design Documentation
 
-- **[Complete Step-by-Step Beginner Setup & Usage Guide](docs/complete_beginner_guide.md)**
+- **[Complete Beginner's Guide (`docs/BEGINNER_GUIDE.md`)](docs/BEGINNER_GUIDE.md)** — plain-language walkthrough from zero setup to full leak attribution
+- **[Air-Gapped Hardening & Validator mTLS Guide](docs/AIR_GAPPED_HARDENING.md)**
+- **[Command Walkthrough Guide](docs/walkthrough_commands.md)**
+- [Complete Step-by-Step Beginner Setup & Usage Guide](docs/complete_beginner_guide.md)
 - [End-to-End Local Demo Guide](docs/demo_guide.md)
 - [System Architecture](docs/architecture.md)
 - [Cryptographic Design](docs/cryptographic_design.md)
@@ -212,4 +191,3 @@ npm --prefix frontend run build
 - [Forensic Leak Attribution Engine](docs/forensic_attribution.md)
 - [Investigator Forensic Console](docs/investigator_console.md)
 - [Threat Model & Limitations](docs/threat_model.md)
-- [8-Week Implementation Roadmap](docs/implementation_roadmap.md)

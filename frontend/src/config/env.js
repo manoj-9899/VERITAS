@@ -3,7 +3,11 @@
  * Reads Vite build-time / runtime variables with safe offline defaults.
  */
 
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const runtimeOverride =
+  typeof window !== "undefined" && typeof window.__VERITAS_API_BASE_URL__ === "string"
+    ? window.__VERITAS_API_BASE_URL__
+    : "";
+const rawBaseUrl = runtimeOverride || import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 export const ENV = Object.freeze({
   API_BASE_URL: rawBaseUrl.replace(/\/+$/, ""),

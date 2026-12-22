@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Engine, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 import backend.app.models  # noqa: F401  Ensure all ORM models register with Base.metadata
+from backend.app.core.auth import hash_password
 from backend.app.core.config import Settings, get_settings
 from backend.app.db.base import Base
 from backend.app.db.session import SessionLocal, engine
+from backend.app.models.auth import AuthUser
 from backend.app.models.system import SystemMetadata
 
 
@@ -106,4 +108,33 @@ def init_db(
                 db.add(SystemMetadata(key=key, value=value))
             elif existing.value != value:
                 existing.value = value
+
+        seeded_users = [
+            (
+                app_settings.auth_admin_username,
+                "VERITAS Administrator",
+                "administrator",
+                app_settings.auth_admin_password,
+            ),
+            (
+                app_settings.auth_investigator_username,
+                "VERITAS Investigator",
+                "investigator",
+                app_settings.auth_investigator_password,
+            ),
+        ]
+        for username, display_name, role, raw_password in seeded_users:
+            if not username or not raw_password:
+                continue
+            existing_user = db.scalar(select(AuthUser).where(AuthUser.username == username))
+            if existing_user is None:
+                db.add(
+                    AuthUser(
+                        username=username,
+                        display_name=display_name,
+                        role=role,
+                        password_hash=hash_password(raw_password, settings=app_settings),
+                        is_active=True,
+                    )
+                )
         db.commit()

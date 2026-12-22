@@ -99,6 +99,7 @@ class ForensicAttributionReport(BaseModel):
 
     provenance_record_summary: dict[str, Any] | None = None
     ledger_certificate_summary: dict[str, Any] | None = None
+    trust_posture: dict[str, Any] = Field(default_factory=dict)
     report_hash: str
 
 
@@ -119,6 +120,7 @@ class InvestigationEvidenceResponse(BaseModel):
     evidence_checks: list[EvidenceCheckItem]
     provenance_record_summary: dict[str, Any] | None = None
     ledger_certificate_summary: dict[str, Any] | None = None
+    trust_posture: dict[str, Any] = Field(default_factory=dict)
     limitations: list[str]
 
 

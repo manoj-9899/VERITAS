@@ -16,16 +16,19 @@ from crypto_engine.hashing import hash_document_bytes
 from desktop.app.config import DesktopConfig
 from desktop.app.decryptor import (
     DecryptedDocumentResult,
+    commit_provenance_receipt,
     decrypt_verified_package,
     save_verified_pdf,
 )
 from desktop.app.exceptions import (
     DecryptionCancelledError,
     IntegrityVerificationError,
+    ProvenanceSigningError,
     WatermarkVerificationError,
 )
 from desktop.app.history import DecryptionHistoryStore
 from desktop.app.package_importer import inspect_and_load_package
+from desktop.app.provenance_outbox import ProvenanceOutboxStore
 from tests.test_desktop_decryption import _make_backend_package_files
 from watermark_engine import (
     WatermarkError,
@@ -76,7 +79,7 @@ def test_repeated_sessions_produce_unique_watermarks_and_preserve_pdf_geometry(
     out_pdf = save_verified_pdf(res_a1, tmp_path / "out_a1.pdf")
     assert extract_watermark(out_pdf).watermark_id_hex == res_a1.watermark_id_hex
 
-    # Verify page count, dimensions, and visual PSNR comparability
+    # Verify page count, dimensions, selectable text/vector preservation, and visual PSNR comparability
     orig_doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     wm_doc = pymupdf.open(str(out_pdf))
     try:
@@ -84,6 +87,9 @@ def test_repeated_sessions_produce_unique_watermarks_and_preserve_pdf_geometry(
         for idx in range(2):
             assert abs(wm_doc[idx].rect.width - orig_doc[idx].rect.width) < 0.01
             assert abs(wm_doc[idx].rect.height - orig_doc[idx].rect.height) < 0.01
+            assert wm_doc[idx].get_text() == orig_doc[idx].get_text()
+            assert len(wm_doc[idx].get_drawings()) >= len(orig_doc[idx].get_drawings())
+        assert "VERITAS Multi-Page Integrated Test" in wm_doc[0].get_text()
 
         p_orig = np.frombuffer(
             orig_doc[0].get_pixmap(dpi=150, alpha=False).samples, dtype=np.uint8
@@ -307,3 +313,92 @@ def test_verify_watermark_screen_distinguishes_all_extraction_states(
         window.close()
         window.deleteLater()
         app.processEvents()
+
+
+def test_desktop_decryption_default_and_receipt_commitment_policy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify outbox atomic write before PDF save and optional receipt-commitment policy gate."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from desktop.app.ui.screens.import_screen import ImportPackageScreen
+
+    pdf_bytes = _make_multipage_pdf_bytes()
+    pkg_a, _, alice_mgr, _, _, _ = _make_backend_package_files(
+        tmp_path, pdf_bytes=pdf_bytes
+    )
+    parsed_a = inspect_and_load_package(pkg_a)
+    outbox_store = ProvenanceOutboxStore(alice_mgr.config)
+
+    # 1. Default mode: DECRYPTION_PROVENANCE written atomically (0600) prior to PDF save; PDF save allowed.
+    assert alice_mgr.config.require_receipt_commitment is False
+    res_default = decrypt_verified_package(parsed_a, alice_mgr, outbox_store=outbox_store)
+    outbox_item = outbox_store.load_item(res_default.provenance_event_id)
+    assert stat.S_IMODE(os.stat(outbox_item.file_path).st_mode) == 0o600
+    assert res_default.receipt_committed is False
+
+    default_pdf = save_verified_pdf(
+        res_default,
+        tmp_path / "default_mode.pdf",
+        require_receipt_commitment=alice_mgr.config.require_receipt_commitment,
+        outbox_store=outbox_store,
+    )
+    assert stat.S_IMODE(os.stat(default_pdf).st_mode) == 0o600
+
+    # 2. Enforced commitment mode: blocks PDF save until signed receipt is exported & confirmed.
+    strict_cfg = DesktopConfig(
+        data_dir=alice_mgr.config.data_dir,
+        require_receipt_commitment=True,
+    )
+    assert strict_cfg.require_receipt_commitment is True
+    strict_pdf_dest = tmp_path / "strict_mode.pdf"
+    with pytest.raises(ProvenanceSigningError, match="Receipt commitment policy"):
+        save_verified_pdf(
+            res_default,
+            strict_pdf_dest,
+            require_receipt_commitment=strict_cfg.require_receipt_commitment,
+            outbox_store=outbox_store,
+        )
+    assert not strict_pdf_dest.exists()
+
+    exported_receipt, committed_res = commit_provenance_receipt(
+        res_default,
+        tmp_path / "alice_receipt.json",
+        outbox_store=outbox_store,
+    )
+    assert committed_res.receipt_committed is True
+    assert stat.S_IMODE(os.stat(exported_receipt).st_mode) == 0o600
+
+    strict_saved = save_verified_pdf(
+        committed_res,
+        strict_pdf_dest,
+        require_receipt_commitment=strict_cfg.require_receipt_commitment,
+        outbox_store=outbox_store,
+    )
+    assert strict_saved.exists()
+    assert stat.S_IMODE(os.stat(strict_saved).st_mode) == 0o600
+
+    # 3. Desktop UI gate reflects pending vs committed receipt status cleanly.
+    qt_app = QApplication.instance() or QApplication([])
+    alice_mgr.config = strict_cfg  # type: ignore[misc]
+    screen = ImportPackageScreen(
+        alice_mgr,
+        DecryptionHistoryStore(strict_cfg),
+        outbox_store=outbox_store,
+    )
+    try:
+        screen._on_decryption_succeeded(res_default)
+        assert not screen.save_pdf_btn.isEnabled()
+        assert screen.export_provenance_btn.isEnabled()
+        assert "PENDING EXPORT" in screen.provenance_label.text()
+
+        # Simulate receipt export & commitment
+        screen._provenance_exported = True
+        screen._decrypted_result = committed_res
+        screen.refresh()
+        assert screen.save_pdf_btn.isEnabled()
+    finally:
+        screen.close()
+        screen.deleteLater()
+        qt_app.processEvents()
